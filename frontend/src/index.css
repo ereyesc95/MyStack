@@ -38932,6 +38932,20 @@ html[data-phone] .global-music-bar__viz-hit {
   z-index: 5;
   pointer-events: none;
 }
+.mystack-screensaver__fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(28vh, 14rem);
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.38) 42%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  pointer-events: none;
+}
 .mystack-screensaver__item-brand {
   position: absolute;
   left: max(1.25rem, env(safe-area-inset-left));

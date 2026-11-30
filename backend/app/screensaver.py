@@ -17,6 +17,7 @@ from app.gallery import (
     _list_era_brands,
     _media_url,
     _pick_brand_for_year,
+    pick_brand_closest_to_year,
 )
 from app.models import Band
 
@@ -37,6 +38,54 @@ _SKIP_DIR = frozenset(
 )
 _ARTWORK_NAMES = frozenset({"[artwork]", "artwork"})
 _GALLERY_NAMES = frozenset({"gallery", "covers"})
+# Series/movies scaffolding — never treat these as titled works / brand labels.
+_STRUCTURAL_LEAF_NAMES = frozenset(
+    {
+        "extras",
+        "[extras]",
+        "specials",
+        "[specials]",
+        "episodes",
+        "seasons",
+        "season",
+        "audio",
+        "[audio]",
+        "video",
+        "[video]",
+        "library",
+        "files",
+        "exclusive",
+        "bonus",
+        "bonus features",
+        "featurettes",
+        "trailers",
+        "ost",
+        "soundtrack",
+    }
+)
+
+
+def _is_structural_leaf(name: str) -> bool:
+    return name.casefold().strip() in _STRUCTURAL_LEAF_NAMES | _SKIP_DIR | _ARTWORK_NAMES | _GALLERY_NAMES
+
+
+def _strip_dated_title(name: str) -> str:
+    return re.sub(r"^\d{4}(\.\d{2}(\.\d{2})?)?\.\s*", "", name).strip() or name
+
+
+def _brand_label_for_entity(
+    fran: Path,
+    leaf: Path,
+    *,
+    home_scope: bool,
+) -> str:
+    """Franchise name on home / structural leaves; dated work title only for real leaves."""
+    if home_scope or leaf == fran or _is_structural_leaf(leaf.name):
+        return fran.name
+    if _DATED_FOLDER_RE.match(leaf.name):
+        return _strip_dated_title(leaf.name)
+    # Named subseries / work folder (e.g. Dragon Ball Z)
+    return leaf.name
 
 
 def _stem_prefix_matches(
@@ -137,61 +186,89 @@ def _iter_nested_artwork(release_or_artist: Path, *, max_depth: int = 6) -> list
     return found
 
 
+_DATED_FOLDER_RE = re.compile(r"^(\d{4})(?:\.\d{2}(?:\.\d{2})?)?\.")
+
+
+def _year_from_media_path(path: Path) -> int | None:
+    """Best-effort year from the nearest dated folder (edition → release)."""
+    cur: Path | None = path if path.is_dir() else path.parent
+    while cur is not None:
+        m = _DATED_FOLDER_RE.match(cur.name)
+        if m:
+            return int(m.group(1))
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return None
+
+
 def _pick_motion_or_still(
     folders: list[Path],
     *,
     portrait: bool,
     prefer_photo: bool,
 ) -> list[Path]:
-    """Visualizer/Canvas globs first, then orientation stills."""
-    motion_prefix = "photo - canvas" if (prefer_photo and portrait) else (
-        "photo - visualizer" if prefer_photo else (
-            "cover - canvas" if portrait else "cover - visualizer"
-        )
-    )
-    # Also accept Cover/Photo paired with the other family as secondary prefixes.
+    """Visualizer/Canvas first, then orientation stills.
+
+    ``prefer_photo=True`` (music home/artist): Photo stems only — never Cover.
+    ``prefer_photo=False`` (releases / franchise): Cover first, Photo still fallback.
+    """
     if prefer_photo:
+        # Artist-oriented: Photo - Visualizer|Canvas, else Photo - Landscape|Portrait.
         motion_prefixes = (
-            ("photo - canvas", "cover - canvas")
+            ("photo - canvas",)
             if portrait
-            else ("photo - visualizer", "cover - visualizer")
+            else ("photo - visualizer",)
         )
-        still_stem = "photo - portrait" if portrait else "photo - landscape"
-        still_alt = "cover - portrait" if portrait else "cover - landscape"
+        still_stems = (
+            ("photo - portrait",)
+            if portrait
+            else ("photo - landscape",)
+        )
     else:
         motion_prefixes = (
             ("cover - canvas",)
             if portrait
             else ("cover - visualizer",)
         )
-        still_stem = "cover - portrait" if portrait else "cover - landscape"
-        still_alt = "photo - portrait" if portrait else "photo - landscape"
+        still_stems = (
+            ("cover - portrait", "photo - portrait")
+            if portrait
+            else ("cover - landscape", "photo - landscape")
+        )
+
+    def _dedupe(paths: list[Path]) -> list[Path]:
+        seen: set[str] = set()
+        unique: list[Path] = []
+        for p in paths:
+            key = p.as_posix().casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(p)
+        return unique
 
     motion: list[Path] = []
     for folder in folders:
         for pref in motion_prefixes:
-            motion.extend(_stem_prefix_matches(folder, (pref,), allow_video=True, allow_image=True))
+            motion.extend(
+                _stem_prefix_matches(
+                    folder, (pref,), allow_video=True, allow_image=True
+                )
+            )
+    motion = _dedupe(motion)
     if motion:
         return motion[:MAX_MEDIA_PER_ENTITY]
 
     stills: list[Path] = []
     for folder in folders:
-        for stem in (still_stem, still_alt):
+        for stem in still_stems:
             stills.extend(
                 _stem_prefix_matches(
                     folder, (stem,), allow_video=False, allow_image=True
                 )
             )
-    # Deduplicate while preserving order
-    seen: set[str] = set()
-    unique: list[Path] = []
-    for p in stills:
-        key = p.as_posix().casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(p)
-    return unique[:MAX_MEDIA_PER_ENTITY]
+    return _dedupe(stills)[:MAX_MEDIA_PER_ENTITY]
 
 
 def _branding_for_artist(
@@ -200,16 +277,23 @@ def _branding_for_artist(
     *,
     year: int | None = None,
 ) -> tuple[str | None, str | None, str]:
+    """Icon + logo matched to the same year as the slide background when possible."""
     artist_dir = _artist_dir(media_root, artist_name)
     label = artist_name
     if not artist_dir:
         return None, None, label
     brands = _list_era_brands(_gallery_subdir(artist_dir, "Branding"))
-    y = year or 2000
-    icon = _pick_brand_for_year(brands, y, "icon", seed=artist_name)
-    logo = _pick_brand_for_year(brands, y, "logo", seed=artist_name)
-    if not icon and not logo and brands:
-        # Any non-collapsed icon/logo
+    if not brands:
+        return None, None, label
+
+    if year is not None:
+        icon = pick_brand_closest_to_year(brands, year, "icon")
+        logo = pick_brand_closest_to_year(brands, year, "logo")
+    else:
+        icon = _pick_brand_for_year(brands, 2000, "icon", seed=artist_name)
+        logo = _pick_brand_for_year(brands, 2000, "logo", seed=artist_name)
+
+    if not icon and not logo:
         from app.gallery import _brands_of_kind
 
         icons = _brands_of_kind(brands, "icon", collapsed=False)
@@ -287,22 +371,45 @@ def _media_candidates_for_artist(
     *,
     portrait: bool,
 ) -> list[Path]:
+    """Photo-only ladder: artist [Artwork] first, then release Photo stems.
+
+    Order within the returned list: all Photo - Visualizer|Canvas, then
+    Photo - Landscape|Portrait. Never Cover - *.
+    """
     releases = _music_artist_release_dirs(artist_dir)
-    # Also artist-level Gallery / [Artwork]
-    roots = list(releases) + [artist_dir]
-    found: list[Path] = []
+    # Artist-level artwork / gallery first (artist Photo - Visualizer).
+    roots = [artist_dir] + list(releases)
+    motion: list[Path] = []
+    stills: list[Path] = []
     seen: set[str] = set()
+
+    def _take(hit: Path, bucket: list[Path]) -> None:
+        key = hit.as_posix().casefold()
+        if key in seen:
+            return
+        seen.add(key)
+        bucket.append(hit)
+
     for rel in roots:
         folders = _collect_search_dirs(rel) + _iter_nested_artwork(rel, max_depth=4)
-        hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=True)
-        for hit in hits:
-            key = hit.as_posix().casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            found.append(hit)
-    random.shuffle(found)
-    return found
+        # Collect motion and stills separately so Visualizer always wins.
+        motion_pref = ("photo - canvas",) if portrait else ("photo - visualizer",)
+        still_pref = ("photo - portrait",) if portrait else ("photo - landscape",)
+        for folder in folders:
+            for pref in motion_pref:
+                for hit in _stem_prefix_matches(
+                    folder, (pref,), allow_video=True, allow_image=True
+                ):
+                    _take(hit, motion)
+            for stem in still_pref:
+                for hit in _stem_prefix_matches(
+                    folder, (stem,), allow_video=False, allow_image=True
+                ):
+                    _take(hit, stills)
+
+    random.shuffle(motion)
+    random.shuffle(stills)
+    return motion + stills
 
 
 def _one_media_for_artist(
@@ -352,7 +459,8 @@ def playlist_music_home(
         if "exclusive" in key and not nsfw_unlocked:
             return False
         used_paths.add(key)
-        icon, logo, label = _branding_for_artist(name, media_root)
+        year = _year_from_media_path(media)
+        icon, logo, label = _branding_for_artist(name, media_root, year=year)
         slides.append(
             _slide(
                 media,
@@ -397,28 +505,24 @@ def playlist_music_artist(
     artist_dir = _artist_dir(media_root, name)
     if not artist_dir:
         return []
-    icon, logo, label = _branding_for_artist(name, media_root)
     slides: list[dict] = []
-    releases = _music_artist_release_dirs(artist_dir)
-    random.shuffle(releases)
-    for rel in releases:
-        folders = _collect_search_dirs(rel) + _iter_nested_artwork(rel, max_depth=4)
-        hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=True)
-        for hit in hits:
-            if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
-                continue
-            slides.append(
-                _slide(
-                    hit,
-                    media_root,
-                    icon_url=icon,
-                    logo_url=logo,
-                    label=label,
-                    module="music",
-                )
+    for hit in _media_candidates_for_artist(artist_dir, portrait=portrait):
+        if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
+            continue
+        year = _year_from_media_path(hit)
+        icon, logo, label = _branding_for_artist(name, media_root, year=year)
+        slides.append(
+            _slide(
+                hit,
+                media_root,
+                icon_url=icon,
+                logo_url=logo,
+                label=label,
+                module="music",
             )
-            if len(slides) >= POOL_LIMIT * 2:
-                return slides
+        )
+        if len(slides) >= POOL_LIMIT * 2:
+            break
     return slides
 
 
@@ -438,7 +542,6 @@ def playlist_music_artist_releases(
     artist_dir = _artist_dir(media_root, name)
     if not artist_dir:
         return []
-    icon, logo, label = _branding_for_artist(name, media_root)
     slides: list[dict] = []
     releases = _music_artist_release_dirs(artist_dir)
     random.shuffle(releases)
@@ -450,6 +553,8 @@ def playlist_music_artist_releases(
         hit = random.choice(hits)
         if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
             continue
+        year = _year_from_media_path(hit) or _year_from_media_path(rel)
+        icon, logo, label = _branding_for_artist(name, media_root, year=year)
         # Prefer release folder title as label when distinct
         rel_label = re.sub(r"^\d{4}(\.\d{2}(\.\d{2})?)?\.\s*", "", rel.name).strip() or label
         slides.append(
@@ -481,6 +586,7 @@ def _scan_letter_module_leaves(
     if not module_root.is_dir():
         return []
     slides: list[dict] = []
+    home_scope = franchise_name is None
     try:
         letters = [p for p in module_root.iterdir() if p.is_dir()]
     except OSError:
@@ -499,32 +605,26 @@ def _scan_letter_module_leaves(
                 kids = [p for p in fran.iterdir() if p.is_dir()]
             except OSError:
                 kids = []
-            leaves = [
-                k
-                for k in kids
-                if k.name.casefold()
-                not in _ARTWORK_NAMES
-                | _GALLERY_NAMES
-                | _SKIP_DIR
-                | {"seasons", "episodes"}
-            ]
+            leaves = [k for k in kids if not _is_structural_leaf(k.name)]
             if leaves:
                 for leaf in leaves:
                     entities.append((fran, leaf))
             else:
+                # Flat show (Episodes/Extras only) — use franchise art + name
                 entities.append((fran, fran))
     random.shuffle(entities)
-    seen_labels: set[str] = set()
+    seen_keys: set[str] = set()
     for fran, leaf in entities:
         if len(slides) >= limit:
             break
-        label = leaf.name if leaf != fran else fran.name
-        label = re.sub(r"^\d{4}(\.\d{2}(\.\d{2})?)?\.\s*", "", label).strip() or label
-        # 1 per franchise/leaf title on home
-        key = label.casefold()
-        if key in seen_labels and franchise_name is None:
+        label = _brand_label_for_entity(fran, leaf, home_scope=home_scope)
+        # Home: one slide per franchise (never Extras/Specials as the key)
+        key = fran.name.casefold() if home_scope else label.casefold()
+        if key in seen_keys:
             continue
-        folders = _collect_search_dirs(leaf) + _collect_search_dirs(fran)
+        folders = _collect_search_dirs(fran)
+        if leaf != fran:
+            folders = _collect_search_dirs(leaf) + folders
         if "exclusive" in leaf.as_posix().casefold() and not nsfw_unlocked:
             continue
         hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=False)
@@ -542,8 +642,9 @@ def _scan_letter_module_leaves(
             if branding.is_dir():
                 brands = _list_era_brands(branding)
                 if brands:
-                    icon = _pick_brand_for_year(brands, 2000, "icon", seed=label)
-                    logo = _pick_brand_for_year(brands, 2000, "logo", seed=label)
+                    year = _year_from_media_path(hit) or 2000
+                    icon = pick_brand_closest_to_year(brands, year, "icon")
+                    logo = pick_brand_closest_to_year(brands, year, "logo")
                     icon_url = _media_url(icon.path, media_root) if icon else None
                     logo_url = _media_url(logo.path, media_root) if logo else None
                     break
@@ -566,7 +667,7 @@ def _scan_letter_module_leaves(
                 module=module,
             )
         )
-        seen_labels.add(key)
+        seen_keys.add(key)
     return slides
 
 
@@ -604,9 +705,7 @@ def _scan_games(
                     leaves = [
                         p
                         for p in fran.iterdir()
-                        if p.is_dir()
-                        and p.name.casefold()
-                        not in _ARTWORK_NAMES | _GALLERY_NAMES | _SKIP_DIR
+                        if p.is_dir() and not _is_structural_leaf(p.name)
                     ]
                 except OSError:
                     leaves = []
@@ -616,16 +715,18 @@ def _scan_games(
                 else:
                     entities.append((fran, fran))
     random.shuffle(entities)
+    home_scope = franchise_name is None
     seen: set[str] = set()
     for fran, leaf in entities:
         if len(slides) >= limit:
             break
-        label = re.sub(
-            r"^\d{4}(\.\d{2}(\.\d{2})?)?\.\s*", "", leaf.name
-        ).strip() or leaf.name
-        if franchise_name is None and label.casefold() in seen:
+        label = _brand_label_for_entity(fran, leaf, home_scope=home_scope)
+        key = fran.name.casefold() if home_scope else label.casefold()
+        if key in seen:
             continue
-        folders = _collect_search_dirs(leaf) + _collect_search_dirs(fran)
+        folders = _collect_search_dirs(fran)
+        if leaf != fran:
+            folders = _collect_search_dirs(leaf) + folders
         hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=False)
         if not hits:
             continue
@@ -649,7 +750,7 @@ def _scan_games(
                 module="games",
             )
         )
-        seen.add(label.casefold())
+        seen.add(key)
     return slides
 
 

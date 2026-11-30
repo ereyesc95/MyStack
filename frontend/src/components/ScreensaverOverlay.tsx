@@ -305,6 +305,7 @@ export default function ScreensaverOverlay({
       </div>
 
       <div className="mystack-screensaver__chrome">
+        <div className="mystack-screensaver__fade" aria-hidden="true" />
         <div
           className={`mystack-screensaver__item-brand${
             shown && brandOpaque && hasBrand ? " is-visible" : ""
