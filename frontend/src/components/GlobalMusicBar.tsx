@@ -428,8 +428,9 @@ export default function GlobalMusicBar({
   }, [snap.queueOpen, snap.index, snap.queue.length]);
 
   // Spacebar play/pause when a track is loaded (ignore typing in fields).
+  // Visualizer owns Space while open — avoid double-toggle.
   useEffect(() => {
-    if (!snap.hasTrack) return;
+    if (!snap.hasTrack || snap.visualizerOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" && e.key !== " ") return;
       const target = e.target as HTMLElement | null;
@@ -449,7 +450,7 @@ export default function GlobalMusicBar({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [snap.hasTrack]);
+  }, [snap.hasTrack, snap.visualizerOpen]);
 
   // Drive CSS var so 100vh/100dvh pages (release/artist) clear the pinned bar.
   useEffect(() => {
@@ -812,7 +813,7 @@ export default function GlobalMusicBar({
           <button
             type="button"
             className="global-music-bar__viz-hit"
-            aria-label="Open visualizer"
+            aria-label="Visualizer"
             title="Visualizer"
             onClick={() => globalMusicToggleVisualizer()}
           />
@@ -821,8 +822,10 @@ export default function GlobalMusicBar({
               type="button"
               className="global-music-bar__track-action global-music-bar__viz-btn"
               onClick={() => globalMusicToggleVisualizer()}
-              aria-label="Open visualizer"
-              title="Visualizer (V)"
+              aria-label={
+                snap.visualizerOpen ? "Exit visualizer" : "Visualizer"
+              }
+              title="Visualizer"
               aria-pressed={snap.visualizerOpen}
             >
               <IconVisualizer className="global-music-bar__track-action-icon" />
@@ -831,18 +834,25 @@ export default function GlobalMusicBar({
               <div
                 className="global-music-bar__controls artist-mini-player"
                 onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
               >
                 <button
                   type="button"
                   className="artist-mini-player__skip artist-mini-player__skip--prev artist-mini-player__skip--chevron"
-                  onClick={goPrev}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goPrev();
+                  }}
                   aria-label="Previous track"
                   title="Previous"
                 />
                 <button
                   type="button"
                   className="artist-mini-player__play"
-                  onClick={() => globalMusicToggle()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    globalMusicToggle();
+                  }}
                   aria-label={snap.playing ? "Pause" : "Play"}
                   title={snap.playing ? "Pause" : "Play"}
                 >
@@ -855,7 +865,10 @@ export default function GlobalMusicBar({
                 <button
                   type="button"
                   className="artist-mini-player__skip artist-mini-player__skip--next artist-mini-player__skip--chevron"
-                  onClick={goNext}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goNext();
+                  }}
                   aria-label="Next track"
                   title="Next"
                 />
@@ -870,11 +883,15 @@ export default function GlobalMusicBar({
               <div
                 className="global-music-bar__controls artist-mini-player global-music-bar__controls--phone"
                 onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
               >
                 <button
                   type="button"
                   className="artist-mini-player__play"
-                  onClick={() => globalMusicToggle()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    globalMusicToggle();
+                  }}
                   aria-label={snap.playing ? "Pause" : "Play"}
                   title={snap.playing ? "Pause" : "Play"}
                 >

@@ -657,6 +657,7 @@ def playback_art_for_audio_file(
 
     photo_landscape_url: str | None = None
     photo_portrait_url: str | None = None
+    photo_square_url: str | None = None
     try:
         from app.release_photo_art import (
             ORIENTATION_FALLBACK_CHAIN,
@@ -669,20 +670,40 @@ def playback_art_for_audio_file(
             if ctx and ctx.release_content
             else _edition_folder_for_audio(audio_file)
         )
-        for ori in ("landscape", "portrait"):
+        for ori in ("landscape", "portrait", "square"):
+            chain = ORIENTATION_FALLBACK_CHAIN.get(ori)
+            if not chain:
+                continue
+            # Prefer exact orientation stem first (no cross-orientation fallback
+            # for visualizer stills — callers apply their own ladder).
+            exact = (
+                ("photo - landscape",)
+                if ori == "landscape"
+                else ("photo - portrait",)
+                if ori == "portrait"
+                else ("photo - square",)
+            )
             hit = resolve_photo_in_single_edition(
                 release_dir,
                 edition_folder,
-                ORIENTATION_FALLBACK_CHAIN[ori],
+                exact,
             )
+            if not hit:
+                hit = resolve_photo_in_single_edition(
+                    release_dir,
+                    edition_folder,
+                    chain,
+                )
             if not hit:
                 hit = resolve_standard_photo(release_dir, ori)
             if hit:
                 url = _media_url(hit.path, media_root)
                 if ori == "landscape":
                     photo_landscape_url = url
-                else:
+                elif ori == "portrait":
                     photo_portrait_url = url
+                else:
+                    photo_square_url = url
     except Exception:
         pass
 
@@ -697,6 +718,7 @@ def playback_art_for_audio_file(
         "cover_banner_url": urls.get("cover_banner_url"),
         "photo_landscape_url": photo_landscape_url,
         "photo_portrait_url": photo_portrait_url,
+        "photo_square_url": photo_square_url,
         "icon_url": urls.get("icon_url"),
         "disc_url": disc_url,
         "logo_url": logo_url,
@@ -828,6 +850,19 @@ def _artist_era_photo_urls(
     return urls
 
 
+def _year_from_audio_path(audio_file: Path) -> int | None:
+    """Walk parents for a dated folder (edition → release) — original release year."""
+    from app.band_library import _parse_folder_date
+    from app.release_overview import _release_year
+
+    for parent in (audio_file.parent, *audio_file.parents):
+        iso = _parse_folder_date(parent.name)
+        year = _release_year(iso)
+        if year is not None:
+            return year
+    return None
+
+
 def _artist_era_branding(
     artist_name: str,
     media_root: Path,
@@ -837,30 +872,115 @@ def _artist_era_branding(
     from app.band_overview import _pick_brand_for_year_deterministic
     from app.gallery import (
         _artist_dir,
+        _brands_of_kind,
         _gallery_subdir,
         _list_era_brands,
         _media_url,
     )
     from app.release_overview import _nearest_brand
 
-    if not year:
-        return None, None
     artist_dir = _artist_dir(media_root, artist_name)
     if not artist_dir:
         return None, None
     brands = _list_era_brands(_gallery_subdir(artist_dir, "Branding"))
     if not brands:
         return None, None
-    icon = _pick_brand_for_year_deterministic(brands, year, "icon")
-    logo = _pick_brand_for_year_deterministic(brands, year, "logo")
-    if icon and not logo:
-        logo = _nearest_brand(brands, year, "logo")
-    if logo and not icon:
-        icon = _nearest_brand(brands, year, "icon")
+
+    def pick(kind: str):
+        if year is not None:
+            hit = _pick_brand_for_year_deterministic(brands, year, kind)
+            if hit:
+                return hit
+            return _nearest_brand(brands, year, kind)
+        # No year — prefer the chronologically latest non-collapsed brand.
+        pool = _brands_of_kind(brands, kind, collapsed=False)
+        if not pool:
+            return None
+        return sorted(pool, key=lambda b: (-b.end, -b.start, b.path.name.lower()))[0]
+
+    icon = pick("icon")
+    logo = pick("logo")
     return (
         _media_url(icon.path, media_root) if icon else None,
         _media_url(logo.path, media_root) if logo else None,
     )
+
+
+def _visualizer_still_pair(
+    artwork: Path | None,
+    media_root: Path,
+    *,
+    portrait: bool,
+    photo_orient_url: str | None,
+    photo_square_url: str | None,
+) -> list[str]:
+    """Exact still ladder for when Cover - Visualizer / Canvas is absent.
+
+    Cover: Cover - Portrait|Landscape → Cover - Animation (image) → Cover - Front
+    Photo: Photo - Portrait|Landscape → Photo - Square
+    Else: up to 2 random non-.png images from [Artwork].
+    """
+    from app.artwork_stems import (
+        VIDEO_EXTS,
+        resolve_animation_album_file,
+        resolve_cover_front_file,
+        resolve_landscape_stem_file,
+        resolve_portrait_stem_file,
+    )
+    from app.gallery import IMAGE_EXTS
+
+    def url_of(path: Path | None) -> str | None:
+        if not path or not path.is_file():
+            return None
+        if path.suffix.lower() in VIDEO_EXTS:
+            return None
+        return _media_url(path, media_root)
+
+    cover_hit = (
+        resolve_portrait_stem_file(artwork)
+        if portrait
+        else resolve_landscape_stem_file(artwork)
+    )
+    cover = url_of(cover_hit)
+    if not cover:
+        cover = url_of(resolve_animation_album_file(artwork))
+    if not cover:
+        cover = url_of(resolve_cover_front_file(artwork))
+
+    photo = photo_orient_url or photo_square_url or None
+
+    out: list[str] = []
+    for u in (cover, photo):
+        if u and u not in out:
+            out.append(u)
+
+    if len(out) < 2 and artwork and artwork.is_dir():
+        pool: list[str] = []
+        try:
+            for path in sorted(artwork.iterdir(), key=lambda p: p.name.casefold()):
+                if not path.is_file():
+                    continue
+                ext = path.suffix.lower()
+                if ext == ".png" or ext not in IMAGE_EXTS:
+                    continue
+                if ext in VIDEO_EXTS:
+                    continue
+                stem = path.stem.casefold()
+                if "_small" in path.name.casefold():
+                    continue
+                if "exclusive" in stem or "photocard" in stem:
+                    continue
+                u = _media_url(path, media_root)
+                if u and u not in out and u not in pool:
+                    pool.append(u)
+        except OSError:
+            pool = []
+        for u in pool:
+            if u not in out:
+                out.append(u)
+            if len(out) >= 2:
+                break
+    return out[:2]
 
 
 def visualizer_extras_for_play_path(
@@ -871,8 +991,9 @@ def visualizer_extras_for_play_path(
     is_various_artists: bool = False,
     release_date_iso: str | None = None,
     release_title: str | None = None,
+    playback: dict | None = None,
 ) -> dict:
-    """Era photos + subject branding for the visualizer overlay.
+    """Era branding + exact still pairs for the visualizer overlay.
 
     Exclusive / NSFW galleries are never included — even when NSFW is unlocked.
     """
@@ -882,6 +1003,8 @@ def visualizer_extras_for_play_path(
         "era_logo_url": None,
         "era_photos_landscape": [],
         "era_photos_portrait": [],
+        "stills_landscape": [],
+        "stills_portrait": [],
     }
     if not play_path:
         return empty
@@ -889,12 +1012,14 @@ def visualizer_extras_for_play_path(
     if not audio_file.is_file():
         return empty
 
+    from app.band_library import _parse_folder_date
     from app.release_overview import _release_year
 
-    year = _release_year(release_date_iso)
+    # Prefer the dated folder nearest the audio (edition/original), then card ISO.
+    year = _year_from_audio_path(audio_file)
+    if year is None:
+        year = _release_year(release_date_iso)
     if year is None and ctx and ctx.release_content:
-        from app.band_library import _parse_folder_date
-
         year = _release_year(_parse_folder_date(ctx.release_content.name))
 
     subject = _subject_artist_for_visualizer(
@@ -915,6 +1040,7 @@ def visualizer_extras_for_play_path(
             year=year,
             release_title=title,
             orientation="landscape",
+            limit=2,
         )
         if subject
         else []
@@ -926,14 +1052,58 @@ def visualizer_extras_for_play_path(
             year=year,
             release_title=title,
             orientation="portrait",
+            limit=2,
         )
         if subject
         else []
     )
+
+    edition_folder = _artwork_root_for_audio(audio_file, media_root, ctx)
+    artwork = _standard_artwork_dir(edition_folder)
+
+    def _exact_photo(stem: str) -> str | None:
+        from app.release_photo_art import resolve_photo_in_single_edition
+
+        release_dir = (
+            ctx.release_content
+            if ctx and ctx.release_content
+            else _edition_folder_for_audio(audio_file)
+        )
+        hit = resolve_photo_in_single_edition(
+            release_dir,
+            edition_folder,
+            (stem,),
+        )
+        if not hit:
+            return None
+        return _media_url(hit.path, media_root)
+
+    # Exact Photo - * stems only (no banner/portrait cross-fallback).
+    photo_land = _exact_photo("photo - landscape")
+    photo_port = _exact_photo("photo - portrait")
+    photo_sq = _exact_photo("photo - square")
+
+    stills_landscape = _visualizer_still_pair(
+        artwork,
+        media_root,
+        portrait=False,
+        photo_orient_url=photo_land,
+        photo_square_url=photo_sq,
+    )
+    stills_portrait = _visualizer_still_pair(
+        artwork,
+        media_root,
+        portrait=True,
+        photo_orient_url=photo_port,
+        photo_square_url=photo_sq,
+    )
+
     return {
         "subject_artist": subject,
         "era_icon_url": icon_url,
         "era_logo_url": logo_url,
         "era_photos_landscape": landscape,
         "era_photos_portrait": portrait,
+        "stills_landscape": stills_landscape,
+        "stills_portrait": stills_portrait,
     }

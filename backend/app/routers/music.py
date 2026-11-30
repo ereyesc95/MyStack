@@ -862,12 +862,17 @@ def release_track_source_art(
         is_various_artists=is_va,
         release_date_iso=card.get("date_iso"),
         release_title=card.get("title"),
+        playback=playback,
     )
-    # Era branding for the visualizer subject (VA featured / album artist).
+    # Keep playback logo_url as the release/album logo. Mirror era branding onto
+    # playback artist_* fields so the overlay still has them if `visualizer` is
+    # ignored by an older client cache.
     if extras.get("era_icon_url"):
-        playback["icon_url"] = extras["era_icon_url"]
+        playback["artist_icon_url"] = extras["era_icon_url"]
     if extras.get("era_logo_url"):
-        playback["logo_url"] = extras["era_logo_url"]
+        playback["artist_logo_url"] = extras["era_logo_url"]
+    if extras.get("subject_artist"):
+        playback["artist_name"] = extras["subject_artist"]
     return {
         "play_path": play_path,
         "playback": playback,

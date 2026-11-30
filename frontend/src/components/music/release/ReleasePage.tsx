@@ -2181,7 +2181,7 @@ export default function ReleasePage({
       ) {
         return;
       }
-      if (e.key === "h" || e.key === "H") {
+      if (e.key === "c" || e.key === "C") {
         e.preventDefault();
         togglePanelBgReveal();
       }
@@ -2266,16 +2266,10 @@ export default function ReleasePage({
               globalMusic.visualizerOpen ? " is-active" : ""
             }${panelRevealLinger ? " is-lingering" : ""}`}
             aria-label={
-              globalMusic.visualizerOpen
-                ? "Exit visualizer"
-                : "Open visualizer"
+              globalMusic.visualizerOpen ? "Exit visualizer" : "Visualizer"
             }
             aria-pressed={globalMusic.visualizerOpen}
-            title={
-              globalMusic.visualizerOpen
-                ? "Exit visualizer (V)"
-                : "Visualizer (V)"
-            }
+            title="Visualizer"
             onClick={() => globalMusicToggleVisualizer()}
           >
             <IconVisualizer className="release-page__panel-viz-icon" />
@@ -2287,9 +2281,9 @@ export default function ReleasePage({
             className={`release-page__panel-reveal${
               panelBgRevealed ? " is-active" : ""
             }${panelRevealLinger ? " is-lingering" : ""}`}
-            aria-label={panelBgRevealed ? "View details" : "View background"}
+            aria-label={panelBgRevealed ? "Exit Canvas" : "Canvas"}
             aria-pressed={panelBgRevealed}
-            title={panelBgRevealed ? "View details" : "View background"}
+            title="Canvas"
             onClick={togglePanelBgReveal}
           >
             <IconPanelArt className="release-page__panel-reveal-icon" />

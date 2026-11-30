@@ -35,10 +35,10 @@ import type { ReleasePlaybackArt } from "../../types";
 import { createPortal } from "react-dom";
 
 const CHROME_IDLE_MS = 3000;
-const STILL_CROSSFADE_MS = 10_000;
+const STILL_CROSSFADE_MS = 15_000;
 const OVERLAY_FADE_MS = 340;
 const SWIPE_MIN_PX = 56;
-const MAX_STILLS = 4;
+const MAX_STILLS = 2;
 
 type LrcLine = { time: number; text: string };
 
@@ -68,62 +68,112 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function galleryUrls(
-  items: { title?: string; url?: string; orientation?: string }[] | undefined,
-  orientation: "landscape" | "portrait"
-): string[] {
-  if (!items?.length) return [];
-  const wantPhoto = `photo - ${orientation}`;
-  const out: string[] = [];
-  for (const it of items) {
-    const title = (it.title || "").toLowerCase();
-    const ori = (it.orientation || "").toLowerCase();
-    if (
-      title.startsWith(wantPhoto) ||
-      ori === orientation ||
-      (orientation === "landscape" && title.startsWith("photo - banner"))
-    ) {
-      if (it.url) out.push(it.url);
-    }
-  }
-  return out;
-}
-
 type BgLayer = {
   key: string;
   kind: "video" | "image";
   url: string;
 };
 
+function isPngUrl(url: string): boolean {
+  return /\.png(?:$|[?#&])/i.test(url);
+}
+
+function isStillImageUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  if (isVideoMediaUrl(url)) return false;
+  return true;
+}
+
+function galleryExactStem(
+  gallery: { title?: string; url?: string }[] | undefined,
+  stem: string
+): string | null {
+  const want = stem.toLowerCase();
+  for (const g of gallery || []) {
+    const title = (g.title || "").trim().toLowerCase();
+    if (title === want && g.url && isStillImageUrl(g.url)) return g.url;
+  }
+  return null;
+}
+
+/**
+ * When Cover - Visualizer / Canvas is absent: exactly two stills.
+ * Prefer server `stills_*`; else exact gallery stems + fallbacks.
+ */
 function buildStills(
   art: ReleasePlaybackArt | null,
   gallery: { title?: string; url?: string; orientation?: string }[] | undefined,
   portrait: boolean,
-  eraPhotos?: string[] | null
+  extras?: TrackVisualizerExtras | null
 ): string[] {
-  const coverOrient = portrait
-    ? art?.cover_portrait_url
-    : art?.cover_landscape_url;
-  const releasePhoto = portrait
-    ? art?.photo_portrait_url
-    : art?.photo_landscape_url;
-  const photos = galleryUrls(gallery, portrait ? "portrait" : "landscape");
-  const fallbacks = [
-    art?.cover_banner_url,
-    art?.cover_url,
-    ...(art?.background_layers || []),
-  ].filter(Boolean) as string[];
+  const fromServer = portrait
+    ? extras?.stills_portrait
+    : extras?.stills_landscape;
+  if (fromServer?.length) {
+    return fromServer.filter((u) => isStillImageUrl(u)).slice(0, MAX_STILLS);
+  }
+
+  const coverExact = galleryExactStem(
+    gallery,
+    portrait ? "Cover - Portrait" : "Cover - Landscape"
+  );
+  const photoExact = galleryExactStem(
+    gallery,
+    portrait ? "Photo - Portrait" : "Photo - Landscape"
+  );
+  const anim = galleryExactStem(gallery, "Cover - Animation");
+  const front =
+    galleryExactStem(gallery, "Cover - Front") ||
+    (isStillImageUrl(art?.cover_url) ? art!.cover_url! : null);
+  const square =
+    galleryExactStem(gallery, "Photo - Square") ||
+    (isStillImageUrl(art?.photo_square_url) ? art!.photo_square_url! : null);
+
+  const cover =
+    coverExact ||
+    (isStillImageUrl(anim) ? anim : null) ||
+    (isStillImageUrl(art?.cover_animation_url) ? art!.cover_animation_url! : null) ||
+    front;
+  const photo = photoExact || square;
+
   const ordered: string[] = [];
   const push = (u: string | null | undefined) => {
     if (!u || ordered.includes(u)) return;
     ordered.push(u);
   };
-  // Locked ladder: Cover orient → Photo - * → era dump photos → artwork extras → fallbacks.
-  if (coverOrient) push(coverOrient);
-  if (releasePhoto) push(releasePhoto);
-  for (const p of eraPhotos || []) push(p);
-  for (const p of photos) push(p);
-  for (const f of fallbacks) push(f);
+  push(cover);
+  push(photo);
+
+  if (ordered.length < MAX_STILLS && gallery?.length) {
+    const skip = new Set(
+      [
+        "cover - portrait",
+        "cover - landscape",
+        "cover - front",
+        "cover - animation",
+        "photo - portrait",
+        "photo - landscape",
+        "photo - square",
+        "disc",
+        "logo",
+        "icon",
+      ]
+    );
+    const pool = gallery
+      .filter((g) => {
+        const t = (g.title || "").trim().toLowerCase();
+        return g.url && isStillImageUrl(g.url) && !isPngUrl(g.url) && !skip.has(t);
+      })
+      .map((g) => g.url!)
+      .filter((u) => !ordered.includes(u));
+    const ranked = [...pool].sort(
+      (a, b) => a.length * 7 + a.charCodeAt(0) - (b.length * 7 + b.charCodeAt(0))
+    );
+    for (const u of ranked) {
+      push(u);
+      if (ordered.length >= MAX_STILLS) break;
+    }
+  }
   return ordered.slice(0, MAX_STILLS);
 }
 
@@ -202,13 +252,21 @@ export default function VisualizerOverlay() {
 
   const touchStart = useRef<{ x: number; y: number; id: number } | null>(null);
 
-  // Write beat vars onto the overlay root (it must not shadow :root with zeros).
+  // Beat only while playing; clear host vars immediately on pause.
   useBeatPulse(
     audioRef,
     Boolean(open && snap.playing),
     snap.playing,
     beatHosts
   );
+  useEffect(() => {
+    if (open && snap.playing) return;
+    const el = rootRef.current;
+    if (!el) return;
+    el.style.setProperty("--beat-bass", "0");
+    el.style.setProperty("--beat-pulse", "0");
+    el.style.setProperty("--beat-strength", "0");
+  }, [open, snap.playing]);
 
   // Smooth overlay enter / exit.
   useEffect(() => {
@@ -349,13 +407,9 @@ export default function VisualizerOverlay() {
     };
   }, [open, snap.index, snap.queue, portrait]);
 
-  const eraPhotos = portrait
-    ? vizExtras?.era_photos_portrait
-    : vizExtras?.era_photos_landscape;
-
   const stills = useMemo(
-    () => buildStills(art, gallery, portrait, eraPhotos),
-    [art, gallery, portrait, eraPhotos]
+    () => buildStills(art, gallery, portrait, vizExtras),
+    [art, gallery, portrait, vizExtras]
   );
 
   const swapBg = useCallback((next: BgLayer) => {
@@ -481,6 +535,7 @@ export default function VisualizerOverlay() {
       }
       if (e.key === " " || e.code === "Space") {
         e.preventDefault();
+        e.stopPropagation();
         globalMusicToggle();
         bumpChrome();
         return;
@@ -509,8 +564,8 @@ export default function VisualizerOverlay() {
         bumpChrome();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open, bumpChrome, snap.volume]);
 
   const onVideoError = () => {
@@ -621,7 +676,9 @@ export default function VisualizerOverlay() {
         ref={rootRef}
         className={`music-visualizer${overlayShown ? " is-shown" : ""}${
           chromeVisible ? " is-chrome" : ""
-        }${portrait ? " is-portrait" : " is-landscape"}`}
+        }${snap.playing ? " is-playing" : ""}${
+          portrait ? " is-portrait" : " is-landscape"
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label="Now playing visualizer"
@@ -633,7 +690,7 @@ export default function VisualizerOverlay() {
           type="button"
           className="music-visualizer__exit"
           aria-label="Exit visualizer"
-          title="Exit visualizer"
+          title="Visualizer"
           onClick={() => globalMusicSetVisualizerOpen(false)}
         >
           <IconVisualizer />
@@ -802,11 +859,16 @@ export default function VisualizerOverlay() {
                 <div className="music-visualizer__artist">
                   {(() => {
                     const icon =
-                      vizExtras?.era_icon_url || art?.icon_url || null;
+                      vizExtras?.era_icon_url ||
+                      art?.artist_icon_url ||
+                      null;
                     const logo =
-                      vizExtras?.era_logo_url || art?.logo_url || null;
+                      vizExtras?.era_logo_url ||
+                      art?.artist_logo_url ||
+                      null;
                     const label =
                       vizExtras?.subject_artist ||
+                      art?.artist_name ||
                       cur.artist ||
                       "Unknown artist";
                     return (
@@ -833,6 +895,22 @@ export default function VisualizerOverlay() {
                     );
                   })()}
                 </div>
+                {art?.logo_url || cur.releaseTitle ? (
+                  <div className="music-visualizer__album">
+                    {art?.logo_url ? (
+                      <img
+                        className="music-visualizer__album-logo"
+                        src={art.logo_url}
+                        alt={cur.releaseTitle || "Album"}
+                        draggable={false}
+                      />
+                    ) : (
+                      <span className="music-visualizer__album-title">
+                        {cur.releaseTitle}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </div>
 

@@ -37821,6 +37821,8 @@ html[data-phone] .global-music-bar__artist .global-music-bar__title-clip {
   max-width: 100%;
 }
 .global-music-bar__right {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 0.15rem;
@@ -38351,9 +38353,9 @@ body:has(.global-music-bar.is-pinned.is-visible)
   position: absolute;
   top: 0;
   bottom: 0;
-  /* Stretch from end of meta toward the controls cluster. */
+  /* Empty gap only — never cover prev/play/next or right actions. */
   left: min(42%, 16rem);
-  right: 11.5rem;
+  right: 22rem;
   border: 0;
   padding: 0;
   margin: 0;
@@ -38362,7 +38364,7 @@ body:has(.global-music-bar.is-pinned.is-visible)
   z-index: 1;
 }
 html[data-phone] .global-music-bar__viz-hit {
-  right: 8.5rem;
+  right: 10rem;
   left: min(48%, 12rem);
 }
 .global-music-bar__viz-btn:hover {
@@ -38386,7 +38388,10 @@ html[data-phone] .global-music-bar__viz-hit {
   user-select: none;
   opacity: 0;
   transition: opacity 0.34s ease;
-  /* Beat vars written inline by useBeatPulse — do not zero them here. */
+  /* Default zero so :root beat vars cannot leak in while paused. */
+  --beat-bass: 0;
+  --beat-pulse: 0;
+  --beat-strength: 0;
 }
 .music-visualizer.is-shown {
   opacity: 1;
@@ -38423,12 +38428,16 @@ html[data-phone] .global-music-bar__viz-hit {
   inset: 0;
   z-index: 3;
   pointer-events: none;
+  opacity: 0;
   box-shadow:
     inset 0 0 calc(28px + 48px * var(--beat-strength, 0))
       color-mix(in srgb, var(--beat-accent, var(--accent)) calc(22% + 48% * var(--beat-strength, 0)), transparent),
     inset 0 0 calc(10px + 18px * var(--beat-bass, 0))
       color-mix(in srgb, var(--accent) calc(12% + 32% * var(--beat-bass, 0)), transparent);
-  transition: box-shadow 0.05s linear;
+  transition: opacity 0.15s ease, box-shadow 0.05s linear;
+}
+.music-visualizer.is-playing .music-visualizer__beat {
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .music-visualizer__beat {
@@ -38443,9 +38452,9 @@ html[data-phone] .global-music-bar__viz-hit {
 }
 .music-visualizer__synced {
   position: absolute;
-  right: max(1.25rem, env(safe-area-inset-right));
+  right: max(1rem, env(safe-area-inset-right));
   /* Align with bottom chrome metadata row; stay above the dim. */
-  bottom: max(2.85rem, calc(env(safe-area-inset-bottom) + 2.35rem));
+  bottom: max(1.35rem, calc(env(safe-area-inset-bottom) + 1rem));
   z-index: 12;
   max-width: min(26rem, 42vw);
   text-align: right;
@@ -38460,7 +38469,7 @@ html[data-phone] .global-music-bar__viz-hit {
   right: 1rem;
   max-width: none;
   text-align: center;
-  bottom: max(6.2rem, calc(env(safe-area-inset-bottom) + 5.4rem));
+  bottom: max(5rem, calc(env(safe-area-inset-bottom) + 4.2rem));
 }
 .music-visualizer__synced-line {
   margin: 0.12rem 0;
@@ -38480,8 +38489,8 @@ html[data-phone] .global-music-bar__viz-hit {
 .music-visualizer__plain {
   position: absolute;
   top: auto;
-  bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 5.6rem));
-  right: max(0.85rem, env(safe-area-inset-right));
+  bottom: max(5.2rem, calc(env(safe-area-inset-bottom) + 4.4rem));
+  right: max(1rem, env(safe-area-inset-right));
   width: min(22rem, 36vw);
   max-height: min(42vh, 22rem);
   z-index: 12;
@@ -38493,11 +38502,11 @@ html[data-phone] .global-music-bar__viz-hit {
   overflow: hidden;
 }
 .music-visualizer.is-portrait .music-visualizer__plain {
-  left: 0.75rem;
-  right: 0.75rem;
+  left: 1rem;
+  right: 1rem;
   width: auto;
   top: auto;
-  bottom: max(5.8rem, calc(env(safe-area-inset-bottom) + 5rem));
+  bottom: max(4.6rem, calc(env(safe-area-inset-bottom) + 3.8rem));
   max-height: 42vh;
 }
 .music-visualizer__plain-scroll {
@@ -38514,8 +38523,8 @@ html[data-phone] .global-music-bar__viz-hit {
 }
 .music-visualizer__lyrics-toggle {
   position: absolute;
-  right: max(0.85rem, env(safe-area-inset-right));
-  bottom: max(2.9rem, calc(env(safe-area-inset-bottom) + 2.4rem));
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1.35rem, calc(env(safe-area-inset-bottom) + 1rem));
   z-index: 13;
   width: 2.2rem;
   height: 2.2rem;
@@ -38534,7 +38543,7 @@ html[data-phone] .global-music-bar__viz-hit {
   background: rgba(0, 0, 0, 0.62);
 }
 .music-visualizer.is-portrait .music-visualizer__lyrics-toggle {
-  bottom: max(5.2rem, calc(env(safe-area-inset-bottom) + 4.5rem));
+  bottom: max(4rem, calc(env(safe-area-inset-bottom) + 3.4rem));
 }
 .music-visualizer__chrome {
   position: absolute;
@@ -38572,29 +38581,30 @@ html[data-phone] .global-music-bar__viz-hit {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
   gap: 0.75rem;
-  padding: 0 1rem max(2.4rem, calc(env(safe-area-inset-bottom) + 1.6rem));
-  min-height: 7.5rem;
+  /* Bottom inset matches side inset (~1rem). */
+  padding: 0 1rem max(1rem, calc(env(safe-area-inset-bottom) + 1rem));
+  min-height: 7.6rem;
 }
 .music-visualizer__meta {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.95rem;
   min-width: 0;
   max-width: 100%;
 }
 .music-visualizer__art-stack {
-  /* Reserve room for disc peeking right of the cover. */
+  /* Cover + disc peek; height matches 3-line text stack (title/artist/album). */
   position: relative;
-  width: 6.4rem;
-  height: 4.4rem;
+  width: 8.1rem;
+  height: 5.6rem;
   flex-shrink: 0;
 }
 .music-visualizer__cover {
   position: absolute;
   left: 0;
   top: 0;
-  width: 4.4rem;
-  height: 4.4rem;
+  width: 5.6rem;
+  height: 5.6rem;
   object-fit: cover;
   border-radius: 4px;
   z-index: 2;
@@ -38605,10 +38615,10 @@ html[data-phone] .global-music-bar__viz-hit {
 }
 .music-visualizer__disc {
   position: absolute;
-  left: 2.05rem;
-  top: 0.35rem;
-  width: 3.7rem;
-  height: 3.7rem;
+  left: 2.65rem;
+  top: 0.45rem;
+  width: 4.7rem;
+  height: 4.7rem;
   object-fit: contain;
   z-index: 1;
   border-radius: 50%;
@@ -38619,11 +38629,11 @@ html[data-phone] .global-music-bar__viz-hit {
 .music-visualizer__art-stack.is-vinyl .music-visualizer__disc {
   left: 0;
   top: 0;
-  width: 4.4rem;
-  height: 4.4rem;
+  width: 5.6rem;
+  height: 5.6rem;
 }
 .music-visualizer__art-stack.is-vinyl {
-  width: 4.4rem;
+  width: 5.6rem;
 }
 @keyframes music-viz-spin {
   to {
@@ -38653,25 +38663,52 @@ html[data-phone] .global-music-bar__viz-hit {
 .music-visualizer__artist {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  margin-top: 0.28rem;
-  min-height: 1.55rem;
+  gap: 0.4rem;
+  margin-top: 0.22rem;
+  min-height: 1.35rem;
   color: rgba(255, 255, 255, 0.88);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
 }
 .music-visualizer__artist-icon {
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 0.22rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 0.2rem;
   object-fit: cover;
   flex: 0 0 auto;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
 }
 .music-visualizer__artist-logo {
-  max-width: 9rem;
-  height: 1.45rem;
+  max-width: 8.5rem;
+  height: 1.25rem;
   width: auto;
   object-fit: contain;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+}
+.music-visualizer__album {
+  display: flex;
+  align-items: center;
+  margin-top: 0.22rem;
+  min-height: 1.25rem;
+}
+.music-visualizer__album-logo {
+  max-width: min(12rem, 38vw);
+  height: 1.25rem;
+  width: auto;
+  object-fit: contain;
+  object-position: left center;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+}
+.music-visualizer__album-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 220, 160, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(16rem, 46vw);
 }
 .music-visualizer__transport {
   display: flex;

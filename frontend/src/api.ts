@@ -1502,6 +1502,10 @@ export type TrackVisualizerExtras = {
   era_logo_url?: string | null;
   era_photos_landscape?: string[];
   era_photos_portrait?: string[];
+  /** Exact Cover+Photo still ladder (max 2) for landscape screens. */
+  stills_landscape?: string[];
+  /** Exact Cover+Photo still ladder (max 2) for portrait screens. */
+  stills_portrait?: string[];
 };
 
 export async function fetchTrackSourceArt(

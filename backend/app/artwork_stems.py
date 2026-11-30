@@ -147,6 +147,11 @@ def resolve_cover_portrait_file(artwork: Path | None) -> Path | None:
     return resolve_catalog_cover_file(artwork)
 
 
+def resolve_portrait_stem_file(artwork: Path | None) -> Path | None:
+    """Cover - Portrait only (no Front / Album fallthrough)."""
+    return _first_stem_in_dirs(_dirs(artwork), (COVER_PORTRAIT_STEM,))
+
+
 def resolve_animation_album_file(artwork: Path | None) -> Path | None:
     """Cover - Animation (hard cut — no Animation - Album)."""
     if not artwork or not artwork.is_dir():

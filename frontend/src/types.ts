@@ -1571,9 +1571,14 @@ export type ReleasePlaybackArt = {
   cover_banner_url?: string | null;
   photo_landscape_url?: string | null;
   photo_portrait_url?: string | null;
+  photo_square_url?: string | null;
   icon_url?: string | null;
   disc_url?: string | null;
   logo_url?: string | null;
+  /** Era-matched artist branding (from source-art visualizer extras). */
+  artist_icon_url?: string | null;
+  artist_logo_url?: string | null;
+  artist_name?: string | null;
   group_kind?: string | null;
   background_layers?: string[];
   is_single?: boolean | null;
