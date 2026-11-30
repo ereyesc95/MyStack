@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isPhoneLayout, useDeviceLayout } from "./usePhoneLayout";
 
 import {
@@ -58,13 +66,23 @@ import HubPage from "./components/HubPage";
 import { suppressDashHoverUntilPointerMove } from "./components/DashHoverTitle";
 import LocalVideoPlayerHost from "./components/LocalVideoPlayer";
 import GlobalMusicBar from "./components/GlobalMusicBar";
+import ScreensaverOverlay from "./components/ScreensaverOverlay";
 import VisualizerOverlay from "./components/music/VisualizerOverlay";
 import type { MediaOption } from "./components/ModuleTopBar";
 import {
+  getGlobalMusicSnapshot,
   globalMusicClear,
+  globalMusicSetVisualizerOpen,
   initGlobalMusicPlayer,
   setGlobalMusicUserId,
+  subscribeGlobalMusic,
 } from "./globalMusicPlayer";
+import {
+  isLocalVideoOpen,
+  subscribeLocalVideoOpen,
+} from "./localVideoGate";
+import { screensaverContextFromView } from "./screensaverContext";
+import { useIdleGate } from "./useIdleGate";
 
 import MusicModule from "./components/music/MusicModule";
 import MoviesModule from "./components/movies/MoviesModule";
@@ -257,6 +275,17 @@ export default function App() {
   const [switchingProfile, setSwitchingProfile] = useState(false);
   const [moduleIconsConfirmOpen, setModuleIconsConfirmOpen] = useState(false);
   const [moduleIconsBusy, setModuleIconsBusy] = useState(false);
+  const [screensaverOpen, setScreensaverOpen] = useState(false);
+  const musicSnap = useSyncExternalStore(
+    subscribeGlobalMusic,
+    getGlobalMusicSnapshot,
+    getGlobalMusicSnapshot
+  );
+  const localVideoOpen = useSyncExternalStore(
+    subscribeLocalVideoOpen,
+    isLocalVideoOpen,
+    () => false
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -846,6 +875,81 @@ export default function App() {
       sourceModal === "create" ||
       (sourceModal === "welcome" && !mediaRootConfigured));
 
+  const screensaverCtx = useMemo(
+    () => (view.kind === "hub" ? null : screensaverContextFromView(view)),
+    [view]
+  );
+  const idleBlocked =
+    !appReady ||
+    showProfilePicker ||
+    editProfileOpen ||
+    moduleIconsConfirmOpen ||
+    apiCredentialsOpen ||
+    adminAppSettingsOpen ||
+    Boolean(sourceModal) ||
+    musicSnap.visualizerOpen ||
+    localVideoOpen ||
+    screensaverOpen;
+
+  // Module screensaver after 90s; hub → profile picker after 3 min.
+  const moduleIdle = useIdleGate({
+    idleMs: 90_000,
+    enabled: Boolean(appReady && screensaverCtx && !showProfilePicker),
+    paused: idleBlocked,
+  });
+  const hubIdle = useIdleGate({
+    idleMs: 180_000,
+    enabled: Boolean(appReady && view.kind === "hub" && !showProfilePicker),
+    paused:
+      showProfilePicker ||
+      editProfileOpen ||
+      moduleIconsConfirmOpen ||
+      apiCredentialsOpen ||
+      adminAppSettingsOpen ||
+      Boolean(sourceModal) ||
+      localVideoOpen,
+  });
+
+  const dismissScreensaver = useCallback(() => setScreensaverOpen(false), []);
+
+  const moduleIdlePrev = useRef(false);
+  useEffect(() => {
+    const rising = moduleIdle && !moduleIdlePrev.current;
+    moduleIdlePrev.current = moduleIdle;
+    if (!rising || !screensaverCtx) return;
+    // Playing music → Visualizer instead of screensaver.
+    if (musicSnap.playing && musicSnap.hasTrack) {
+      globalMusicSetVisualizerOpen(true);
+      return;
+    }
+    if (musicSnap.visualizerOpen || localVideoOpen) return;
+    setScreensaverOpen(true);
+  }, [
+    moduleIdle,
+    screensaverCtx,
+    musicSnap.playing,
+    musicSnap.hasTrack,
+    musicSnap.visualizerOpen,
+    localVideoOpen,
+  ]);
+
+  useEffect(() => {
+    if (!hubIdle || view.kind !== "hub") return;
+    handleSwitchProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional one-shot on hub idle
+  }, [hubIdle, view.kind]);
+
+  useEffect(() => {
+    if (musicSnap.visualizerOpen || localVideoOpen) {
+      dismissScreensaver();
+    }
+  }, [musicSnap.visualizerOpen, localVideoOpen, dismissScreensaver]);
+
+  // Leave screensaver when navigating away from its context.
+  useEffect(() => {
+    dismissScreensaver();
+  }, [view, dismissScreensaver]);
+
   const mediaSwitchValue = useMemo(
     () => ({
       currentKind: view.kind,
@@ -883,7 +987,13 @@ export default function App() {
         <ProfilePickerModal
           onSelected={handleProfileSelected}
           highlightUserId={highlightProfileId}
-          backProfileName={switchingProfile ? profile?.username : null}
+          backProfileName={
+            switchingProfile
+              ? view.kind === "hub"
+                ? "hub"
+                : profile?.username
+              : null
+          }
           onBack={
             switchingProfile
               ? () => {
@@ -2689,6 +2799,11 @@ export default function App() {
       {appReady ? (
         <>
         <VisualizerOverlay />
+        <ScreensaverOverlay
+          open={screensaverOpen}
+          context={screensaverCtx}
+          onDismiss={dismissScreensaver}
+        />
         <GlobalMusicBar
           onOpenArtist={(bandId, name) => {
             pushArtistRoute({

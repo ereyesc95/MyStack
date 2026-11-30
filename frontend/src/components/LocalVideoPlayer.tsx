@@ -6,6 +6,7 @@ import {
   setNowPlaying,
   type NowPlayingInfo,
 } from "../mediaSession";
+import { setLocalVideoOpen } from "../localVideoGate";
 import {
   getLocalVideoOpener,
   setLocalVideoOpener,
@@ -40,6 +41,11 @@ export default function LocalVideoPlayerHost() {
     setLocalVideoOpener((next) => setReq(next));
     return () => setLocalVideoOpener(prev);
   }, []);
+
+  useEffect(() => {
+    setLocalVideoOpen(Boolean(req));
+    return () => setLocalVideoOpen(false);
+  }, [req]);
 
   useEffect(() => {
     if (!req) {

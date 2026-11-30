@@ -141,6 +141,40 @@ export type WelcomeAmbientPhotocard = {
   back_url: string;
 };
 
+export type ScreensaverSlide = {
+  id: string;
+  url: string;
+  kind: "image" | "video";
+  label: string;
+  icon_url?: string | null;
+  logo_url?: string | null;
+  module?: string;
+  filename?: string;
+};
+
+export async function fetchScreensaverPlaylist(params: {
+  module: string;
+  scope?: string;
+  orientation: "portrait" | "landscape";
+  bandId?: number | null;
+  franchise?: string | null;
+  limit?: number;
+}): Promise<{
+  slides: ScreensaverSlide[];
+  total: number;
+  orientation: string;
+}> {
+  const q = new URLSearchParams({
+    module: params.module,
+    scope: params.scope || "home",
+    orientation: params.orientation,
+  });
+  if (params.bandId != null) q.set("band_id", String(params.bandId));
+  if (params.franchise) q.set("franchise", params.franchise);
+  if (params.limit != null) q.set("limit", String(params.limit));
+  return request(`${API}/screensaver/playlist?${q}`);
+}
+
 export async function fetchWelcomeAmbientPhotocards(
   orientation: "portrait" | "landscape",
   limit = 32

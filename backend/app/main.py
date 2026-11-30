@@ -28,6 +28,7 @@ from app.routers import (
     music,
     playback,
     series,
+    screensaver,
     settings as settings_router,
     spotify,
     sync,
@@ -99,6 +100,7 @@ app.include_router(media.router)
 app.include_router(folder_icons.router)
 app.include_router(settings_router.router)
 app.include_router(welcome.router)
+app.include_router(screensaver.router)
 
 
 @app.get("/api/health")
