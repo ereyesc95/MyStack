@@ -1049,6 +1049,7 @@ export default function HobbiesModule({
           mode={editorOpen === "new" ? "create" : "edit"}
           collection={editorOpen === "new" ? null : editorOpen}
           focusField={editorFocusField}
+          nsfwUnlocked={nsfwUnlocked}
           onClose={() => {
             setEditorOpen(null);
             setEditorFocusField(null);
@@ -1592,12 +1593,14 @@ function HobbyCollectionEditorModal({
   mode,
   collection,
   focusField = null,
+  nsfwUnlocked = false,
   onClose,
   onSaved,
 }: {
   mode: "create" | "edit";
   collection: HobbyCollection | null;
   focusField?: string | null;
+  nsfwUnlocked?: boolean;
   onClose: () => void;
   onSaved: (col: HobbyCollection | null) => void | Promise<void>;
 }) {
@@ -1853,7 +1856,7 @@ function HobbyCollectionEditorModal({
             is_media: true,
             media_module: mediaModule,
             view_kind: viewKind,
-            private: collectionPrivate,
+            private: nsfwUnlocked ? collectionPrivate : false,
             cover: coverFile,
             markIcon: iconFile,
             logo: logoFile,
@@ -2033,7 +2036,7 @@ function HobbyCollectionEditorModal({
                 className={modeKind === "local" ? "is-active" : undefined}
                 onClick={() => setModeKind("local")}
               >
-                Local
+                Hobbies
               </button>
               <button
                 type="button"
@@ -2135,73 +2138,59 @@ function HobbyCollectionEditorModal({
           </div>
           {mediaMode ? (
             <fieldset className="hobbies-collection-editor__fields hobbies-collection-editor__link-targets">
-              <legend>Media module</legend>
-              <div className="hobbies-collection-editor__link-list">
-                {(
-                  [
-                    ["music", "Music"],
-                    ["series", "Series"],
-                    ["movies", "Movies"],
-                    ["books", "Books"],
-                    ["games", "Games"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <label
-                    key={id}
-                    className={`hobbies-collection-editor__link-option${
-                      mediaModule === id ? " is-active" : ""
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="hobby-media-module"
-                      checked={mediaModule === id}
-                      onChange={() => setMediaModule(id)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-              <legend>View</legend>
-              <div className="hobbies-collection-editor__link-list">
-                <label
-                  className={`hobbies-collection-editor__link-option${
-                    viewKind === "catalog" ? " is-active" : ""
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="hobby-media-view"
-                    checked={viewKind === "catalog"}
-                    onChange={() => setViewKind("catalog")}
-                  />
-                  <span>Catalog</span>
-                </label>
-                <label
-                  className={`hobbies-collection-editor__link-option${
-                    viewKind === "gallery" ? " is-active" : ""
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="hobby-media-view"
-                    checked={viewKind === "gallery"}
-                    onChange={() => setViewKind("gallery")}
-                  />
-                  <span>Gallery</span>
-                </label>
-              </div>
-              <label className="ms-checkbox hobbies-collection-editor__limited-check">
-                <input
-                  type="checkbox"
-                  checked={collectionPrivate}
-                  onChange={(e) => setCollectionPrivate(e.target.checked)}
-                />
-                <span className="ms-checkbox__box" aria-hidden="true" />
-                <span className="ms-checkbox__label">
-                  Private (mystacknsfw only)
+              <label className="hobbies-collection-editor__media-field">
+                <span className="hobbies-collection-editor__media-label">
+                  Media module
                 </span>
+                <select
+                  className="hobbies-collection-editor__media-select"
+                  value={mediaModule}
+                  onChange={(e) => setMediaModule(e.target.value)}
+                  aria-label="Media module"
+                >
+                  <option value="music">Music</option>
+                  <option value="series">Series</option>
+                  <option value="movies">Movies</option>
+                  <option value="books">Books</option>
+                  <option value="games">Games</option>
+                </select>
               </label>
+              <div className="hobbies-collection-editor__media-field">
+                <span className="hobbies-collection-editor__media-label">
+                  View
+                </span>
+                <div
+                  className="hobbies-collection-editor__kind-toggle"
+                  role="group"
+                  aria-label="View"
+                >
+                  <button
+                    type="button"
+                    className={viewKind === "catalog" ? "is-active" : undefined}
+                    onClick={() => setViewKind("catalog")}
+                  >
+                    Catalog
+                  </button>
+                  <button
+                    type="button"
+                    className={viewKind === "gallery" ? "is-active" : undefined}
+                    onClick={() => setViewKind("gallery")}
+                  >
+                    Gallery
+                  </button>
+                </div>
+              </div>
+              {nsfwUnlocked ? (
+                <label className="ms-checkbox hobbies-collection-editor__limited-check">
+                  <input
+                    type="checkbox"
+                    checked={collectionPrivate}
+                    onChange={(e) => setCollectionPrivate(e.target.checked)}
+                  />
+                  <span className="ms-checkbox__box" aria-hidden="true" />
+                  <span className="ms-checkbox__label">Private</span>
+                </label>
+              ) : null}
             </fieldset>
           ) : null}
           {!linkedMode && limited ? (
