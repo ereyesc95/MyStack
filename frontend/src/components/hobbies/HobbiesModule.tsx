@@ -94,6 +94,7 @@ import GalleryViewerModal, {
 import CollectionBrowse, {
   type CollectionBrowseApi,
 } from "../music/CollectionBrowse";
+import { FixedImagePreview } from "../music/collectionHover";
 import MerchBrowse, { type MerchBrowseApi } from "../music/MerchBrowse";
 import PhysicalCollectionBrowse, {
   type PhysicalCollectionBrowseApi,
@@ -3374,15 +3375,7 @@ function HobbyFranchisesView({
         </div>
       )}
 
-      {hoverPreview ? (
-        <div
-          className="hobbies-collection__thumb-preview"
-          style={{ left: hoverPreview.x, top: hoverPreview.y }}
-          aria-hidden
-        >
-          <img src={hoverPreview.url} alt="" />
-        </div>
-      ) : null}
+      <FixedImagePreview preview={hoverPreview} />
 
       {viewerUrl ? (
         <GalleryViewerModal
@@ -4111,15 +4104,7 @@ function HobbyCollectionView({
         </table>
       </div>
 
-      {hoverPreview ? (
-        <div
-          className="hobbies-collection__thumb-preview"
-          style={{ left: hoverPreview.x, top: hoverPreview.y }}
-          aria-hidden
-        >
-          <img src={hoverPreview.url} alt="" />
-        </div>
-      ) : null}
+      <FixedImagePreview preview={hoverPreview} />
 
       {viewerIndex != null && galleryItems.length ? (
         <GalleryViewerModal

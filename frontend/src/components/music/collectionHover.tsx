@@ -1,7 +1,18 @@
 /** Shared collection hover / flip / external-search widgets. */
-import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type UIEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { IconSpotify } from "../MenuIcons";
+
+const HOVER_SHOW_DELAY_MS = 70;
+const HOVER_EXIT_MS = 160;
 
 export type PhotocardPair = {
   id: string;
@@ -62,6 +73,8 @@ export function ExternalSearchMenu({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
   const links = useMemo(() => {
     const wikiQ = kind === "artist" ? artist : `${title || ""} (${artist})`;
     const wiki = `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(wikiQ)}`;
@@ -82,6 +95,19 @@ export function ExternalSearchMenu({
     ];
   }, [kind, artist, title]);
 
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const id = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setShown(true));
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+    setShown(false);
+    const t = window.setTimeout(() => setMounted(false), HOVER_EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
   return (
     <span className="collection-ext-search">
       <button
@@ -101,8 +127,13 @@ export function ExternalSearchMenu({
       >
         {children}
       </button>
-      {open ? (
-        <span className="collection-ext-search__menu" role="menu">
+      {mounted ? (
+        <span
+          className={`collection-ext-search__menu ms-hover-pop${
+            shown ? " is-open" : ""
+          }`}
+          role="menu"
+        >
           {links.map((l) => (
             <a
               key={l.id}
@@ -124,6 +155,21 @@ export function ExternalSearchMenu({
   );
 }
 
+function clampBubblePos(
+  left: number,
+  top: number,
+  width = 200,
+  height = 160
+): { left: number; top: number } {
+  const pad = 8;
+  const maxLeft = Math.max(pad, window.innerWidth - width - pad);
+  const maxTop = Math.max(pad, window.innerHeight - height - pad);
+  return {
+    left: Math.min(Math.max(pad, left), maxLeft),
+    top: Math.min(Math.max(pad, top), maxTop),
+  };
+}
+
 export function HoverBubble({
   children,
   content,
@@ -140,10 +186,21 @@ export function HoverBubble({
   /** Pointer cursor when bubble content can be flipped / clicked. */
   interactive?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const showTimer = useRef<number | null>(null);
   const hideTimer = useRef<number | null>(null);
   const gateRef = useRef<BubbleGate>({ close: () => undefined });
+
+  const clearShow = () => {
+    if (showTimer.current != null) {
+      window.clearTimeout(showTimer.current);
+      showTimer.current = null;
+    }
+  };
 
   const clearHide = () => {
     if (hideTimer.current != null) {
@@ -152,32 +209,57 @@ export function HoverBubble({
     }
   };
 
+  const place = () => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos(clampBubblePos(r.left, r.bottom + 6));
+  };
+
   gateRef.current.close = () => {
+    clearShow();
     clearHide();
-    setPos(null);
+    setOpen(false);
     bubbleHub.release(gateRef.current);
   };
 
   const show = () => {
     if (disabled) return;
     clearHide();
+    clearShow();
     // Close any other open bubble immediately so previews never overlap.
     bubbleHub.claim(gateRef.current);
-    const el = anchorRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({ left: r.left, top: r.bottom + 2 });
+    place();
+    showTimer.current = window.setTimeout(() => {
+      showTimer.current = null;
+      setOpen(true);
+    }, HOVER_SHOW_DELAY_MS);
   };
 
   const scheduleHide = () => {
+    clearShow();
     clearHide();
     hideTimer.current = window.setTimeout(() => {
       gateRef.current.close();
-    }, 180);
+    }, 140);
   };
 
   useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const id = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setShown(true));
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+    setShown(false);
+    const t = window.setTimeout(() => setMounted(false), HOVER_EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  useEffect(() => {
     return () => {
+      clearShow();
       clearHide();
       bubbleHub.release(gateRef.current);
     };
@@ -195,12 +277,14 @@ export function HoverBubble({
       onMouseLeave={scheduleHide}
     >
       {children}
-      {pos
+      {mounted && pos
         ? createPortal(
             <span
-              className={`collection-hover__bubble collection-hover__bubble--fixed${
+              className={`collection-hover__bubble collection-hover__bubble--fixed ms-hover-pop${
                 bare ? " collection-hover__bubble--bare" : ""
-              }${interactive ? " collection-hover__bubble--interactive" : ""}`}
+              }${interactive ? " collection-hover__bubble--interactive" : ""}${
+                shown ? " is-open" : ""
+              }`}
               role="tooltip"
               style={{ left: pos.left, top: pos.top }}
               onMouseEnter={show}
@@ -213,6 +297,52 @@ export function HoverBubble({
           )
         : null}
     </span>
+  );
+}
+
+/** Fixed image preview for table thumbs (HobbyStack Franchises / collection items). */
+export function FixedImagePreview({
+  preview,
+}: {
+  preview: { url: string; x: number; y: number } | null;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [pos, setPos] = useState<{ url: string; x: number; y: number } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (preview) {
+      setPos(preview);
+      setMounted(true);
+      const id = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setShown(true));
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+    setShown(false);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setPos(null);
+    }, HOVER_EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [preview]);
+
+  if (!mounted || !pos) return null;
+
+  const style: CSSProperties = { left: pos.x, top: pos.y };
+  return createPortal(
+    <div
+      className={`hobbies-collection__thumb-preview ms-hover-pop${
+        shown ? " is-open" : ""
+      }`}
+      style={style}
+      aria-hidden
+    >
+      <img src={pos.url} alt="" />
+    </div>,
+    document.body
   );
 }
 

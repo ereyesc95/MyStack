@@ -2143,7 +2143,6 @@ export default function CollectionBrowse({
                     </td>
                     <td className="collection-table__year">
                       <HoverBubble
-                        bare
                         disabled={!leafDisplayDate(row)}
                         content={
                           <span className="collection-year-tip">
