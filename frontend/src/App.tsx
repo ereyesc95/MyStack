@@ -140,6 +140,7 @@ import {
   getUniverseReturnTarget,
   setMediaEntrySource,
   setPendingCatalogBrowse,
+  setPendingCollectionsTab,
   setUniverseReturnTarget,
 } from "./mediaEntry";
 import { seriesLeafFromFolderPath } from "./openMediaFromPath";
@@ -2741,21 +2742,33 @@ export default function App() {
                 return;
               }
               if (mod === "series") {
+                if (tabId === "physical" || tabId === "collections") {
+                  setPendingCollectionsTab("series");
+                }
                 pushSeriesCatalogRoute();
                 setView({ kind: "series" });
                 return;
               }
               if (mod === "movies") {
+                if (tabId === "physical" || tabId === "collections") {
+                  setPendingCollectionsTab("movies");
+                }
                 pushMoviesCatalogRoute();
                 setView({ kind: "movies" });
                 return;
               }
               if (mod === "books") {
+                if (tabId === "physical" || tabId === "collections") {
+                  setPendingCollectionsTab("books");
+                }
                 pushBooksCatalogRoute();
                 setView({ kind: "books" });
                 return;
               }
               if (mod === "games") {
+                if (tabId === "physical" || tabId === "collections") {
+                  setPendingCollectionsTab("games");
+                }
                 pushGamesCatalogRoute();
                 setView({ kind: "games" });
                 return;

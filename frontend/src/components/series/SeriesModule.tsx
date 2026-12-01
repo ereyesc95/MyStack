@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  fetchMediaCollections,
   fetchSeriesCatalog,
   fetchSeriesFilterOptions,
   resolveBooksPath,
   resolveGamesPath,
   resolveMoviesPath,
+  type HobbyCollection,
 } from "../../api";
 import {
   getCachedUniverses,
@@ -23,7 +25,7 @@ import {
   preferredSectionForSource,
   saveFranchiseHomeReferrer,
 } from "../../franchiseHome";
-import { getDirectSeriesFromHome, getMediaEntrySource, getUniverseReturnTarget, setDirectSeriesFromHome, setMediaEntrySource, takePendingCatalogBrowse } from "../../mediaEntry";
+import { getDirectSeriesFromHome, getMediaEntrySource, getUniverseReturnTarget, setDirectSeriesFromHome, setMediaEntrySource, takePendingCatalogBrowse, takePendingCollectionsTab } from "../../mediaEntry";
 import { shouldReturnToPhotosExclusive } from "../../photosExclusiveReturn";
 import {
   getCachedSeriesDashboard,
@@ -89,8 +91,9 @@ import SeriesHome from "./SeriesHome";
 import SeriesSubseriesPage, {
   type SeriesCatalogBrowseTarget,
 } from "./SeriesSubseriesPage";
+import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
 
-type SeriesTab = "home" | "catalog";
+type SeriesTab = "home" | "catalog" | "collections";
 
 type Props = {
   mediaOptions: MediaOption[];
@@ -217,6 +220,11 @@ export default function SeriesModule({
     }
     return "home";
   });
+  useEffect(() => {
+    if (!franchiseId && takePendingCollectionsTab("series")) {
+      setTab("collections");
+    }
+  }, [franchiseId, syncTick]);
   const [franchises, setFranchises] = useState<SeriesFranchiseCard[]>([]);
   const [catalogLetters, setCatalogLetters] = useState<string[]>([]);
   const [dashboard, setDashboard] = useState<SeriesDashboard | null>(
@@ -258,10 +266,14 @@ export default function SeriesModule({
   /** True when a leaf/show was opened directly from Home (Best Series), not via franchise hub. */
   const directLeafFromHomeRef = useRef(false);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
+  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
+    []
+  );
 
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
+      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -272,6 +284,13 @@ export default function SeriesModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
+        });
+      void fetchMediaCollections({ module: "series", onlyWithItems: true })
+        .then((res) => {
+          if (!cancelled) setMediaCollections(res.collections || []);
+        })
+        .catch(() => {
+          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -286,6 +305,11 @@ export default function SeriesModule({
       window.removeEventListener("leaf-ownership-changed", onChanged);
     };
   }, [userId, syncTick]);
+
+  const showCollectionsTab =
+    mediaCollections.length > 0 ||
+    (ownership?.counts.owned ?? 0) > 0 ||
+    tab === "collections";
 
   const ownedFranchises = useMemo(
     () => markFranchiseOwnership(franchises, ownership),
@@ -1314,6 +1338,16 @@ export default function SeriesModule({
               });
             },
           },
+          ...(showCollectionsTab
+            ? [
+                {
+                  id: "collections" as const,
+                  label: "COLLECTIONS",
+                  active: tab === "collections",
+                  onClick: () => setTab("collections"),
+                },
+              ]
+            : []),
         ]}
         menu={
           <>
@@ -1521,6 +1555,23 @@ export default function SeriesModule({
             }}
           />
         </div>
+      ) : tab === "collections" ? (
+        <PhysicalCollectionBrowse
+          module="series"
+          unitNoun="show"
+          onOpenItem={(item) => {
+            const franchise =
+              item.franchise ||
+              (item.folder_path || "").split("/").filter(Boolean)[2];
+            if (!franchise) return;
+            openFranchise(
+              franchise,
+              item.leaf_id || undefined,
+              undefined,
+              "catalog"
+            );
+          }}
+        />
       ) : (
         <SeriesBrowse
           franchises={ownedFranchises}

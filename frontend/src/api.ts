@@ -2865,6 +2865,7 @@ export type LeafOwnershipItem = LeafOwnershipStatus & {
   id?: number;
   module: LeafOwnershipModule | string;
   leaf_id?: string | null;
+  folder_path?: string;
 };
 
 export async function fetchLeafOwnershipSummary(): Promise<{
@@ -2873,16 +2874,82 @@ export async function fetchLeafOwnershipSummary(): Promise<{
   return request(`${API}/media/ownership/summary`);
 }
 
+export type PhysicalOwnershipItem = LeafOwnershipItem & {
+  title?: string | null;
+  year?: string | null;
+  franchise?: string | null;
+  subtitle?: string | null;
+};
+
 export async function fetchLeafOwnership(
-  module: LeafOwnershipModule
+  module: LeafOwnershipModule,
+  opts?: { enriched?: boolean }
 ): Promise<{
   module: string;
-  items: LeafOwnershipItem[];
+  items: PhysicalOwnershipItem[];
   counts: { owned: number; signed: number };
 }> {
-  return request(
-    `${API}/media/ownership?module=${encodeURIComponent(module)}`
+  const q = new URLSearchParams({ module });
+  if (opts?.enriched) q.set("enriched", "true");
+  return request(`${API}/media/ownership?${q}`);
+}
+
+export async function exportOwnershipXlsx(
+  module: LeafOwnershipModule
+): Promise<Blob> {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(authHeaders())) headers.set(k, v);
+  const res = await fetch(
+    `${API}/media/ownership/export.xlsx?module=${encodeURIComponent(module)}`,
+    { headers }
   );
+  await throwIfNotOk(res);
+  return res.blob();
+}
+
+export async function previewOwnershipImport(
+  module: LeafOwnershipModule,
+  file: File
+) {
+  const form = new FormData();
+  form.append("file", file);
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(authHeaders())) headers.set(k, v);
+  const res = await fetch(
+    `${API}/media/ownership/import/preview?module=${encodeURIComponent(module)}`,
+    { method: "POST", headers, body: form }
+  );
+  await throwIfNotOk(res);
+  return res.json() as Promise<{
+    ok: boolean;
+    counts: Record<string, number>;
+    rows: Record<string, unknown>[];
+    total: number;
+  }>;
+}
+
+export async function commitOwnershipImport(
+  module: LeafOwnershipModule,
+  rows: Record<string, unknown>[]
+) {
+  return request<{
+    ok: boolean;
+    added: number;
+    updated: number;
+    total: number;
+  }>(`${API}/media/ownership/import/commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ module, rows }),
+  });
+}
+
+export async function exportMerchXlsx(): Promise<Blob> {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(authHeaders())) headers.set(k, v);
+  const res = await fetch(`${API}/music/merch/export.xlsx`, { headers });
+  await throwIfNotOk(res);
+  return res.blob();
 }
 
 export async function fetchLeafOwnershipStatus(
@@ -5037,10 +5104,16 @@ export type HobbyCollection = {
   field_labels?: Record<string, string>;
   custom_fields?: HobbyCustomFieldDef[];
   is_custom?: boolean;
-  /** Opens another module tab instead of a local item table. */
+  /** @deprecated Prefer media collections for inventories. */
   linked?: boolean;
   link_module?: string | null;
   link_tab?: string | null;
+  /** Inventory collection surfaced inside a media module. */
+  media?: boolean;
+  media_module?: string | null;
+  view_kind?: "catalog" | "gallery" | string | null;
+  pin_order?: number | null;
+  media_backend?: "records" | "merch" | "ownership" | "native" | string | null;
   /** Primary display art (cover preferred). Null when nothing on disk. */
   icon_url?: string | null;
   cover_url?: string | null;
@@ -5172,30 +5245,50 @@ export async function createHobbyCustomCollection(body: {
   linked?: boolean;
   link_module?: string | null;
   link_tab?: string | null;
+  is_media?: boolean;
+  media_module?: string | null;
+  view_kind?: string | null;
+  pin_order?: number | null;
+  media_backend?: string | null;
+  private?: boolean;
 }) {
   const cover = body.cover || body.icon || null;
-  const linked = Boolean(body.linked);
-  const payload = linked
+  const isMedia = Boolean(body.is_media || body.media_module);
+  const linked = Boolean(body.linked) && !isMedia;
+  const payload = isMedia
     ? {
         name: body.name,
-        preset: "linked",
-        linked: true,
-        link_module: body.link_module || null,
-        link_tab: body.link_tab || null,
+        preset: "media",
+        is_media: true,
+        media_module: body.media_module || null,
+        view_kind: body.view_kind || "catalog",
+        pin_order: body.pin_order ?? null,
+        media_backend: body.media_backend || null,
+        private: Boolean(body.private),
       }
-    : {
-        name: body.name,
-        preset: "custom",
-        fields: body.fields || [],
-        custom_fields: body.custom_fields,
-        limited: Boolean(body.limited),
-        collection_total: body.limited ? body.collection_total ?? null : null,
-        meta: body.limited ? body.meta ?? null : null,
-        pdf_enabled: Boolean(body.limited && body.pdf_enabled),
-        allow_missing_item_conflicts: Boolean(
-          body.allow_missing_item_conflicts
-        ),
-      };
+    : linked
+      ? {
+          name: body.name,
+          preset: "linked",
+          linked: true,
+          link_module: body.link_module || null,
+          link_tab: body.link_tab || null,
+          private: Boolean(body.private),
+        }
+      : {
+          name: body.name,
+          preset: "custom",
+          fields: body.fields || [],
+          custom_fields: body.custom_fields,
+          limited: Boolean(body.limited),
+          collection_total: body.limited ? body.collection_total ?? null : null,
+          meta: body.limited ? body.meta ?? null : null,
+          pdf_enabled: Boolean(body.limited && body.pdf_enabled),
+          allow_missing_item_conflicts: Boolean(
+            body.allow_missing_item_conflicts
+          ),
+          private: Boolean(body.private),
+        };
   let saved = await request<HobbyCollection>(`${API}/hobbies/collections`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5273,6 +5366,58 @@ export async function fetchHobbyCollections() {
     collections: HobbyCollection[];
     hidden_private_presets?: string[];
   }>(`${API}/hobbies/collections`);
+}
+
+export async function fetchMediaCollections(opts?: {
+  module?: string;
+  onlyWithItems?: boolean;
+}) {
+  const q = new URLSearchParams();
+  if (opts?.module) q.set("module", opts.module);
+  if (opts?.onlyWithItems) q.set("only_with_items", "true");
+  const suffix = q.toString() ? `?${q}` : "";
+  return request<{ collections: HobbyCollection[] }>(
+    `${API}/hobbies/media-collections${suffix}`
+  );
+}
+
+export async function fetchMediaFranchiseSubjects(module: string) {
+  const q = new URLSearchParams({ module });
+  return request<{
+    module: string;
+    subjects: Array<{
+      id: string;
+      label: string;
+      item_count: number;
+      collections: string[];
+    }>;
+  }>(`${API}/hobbies/media-franchise-subjects?${q}`);
+}
+
+export async function fetchMediaFranchiseItems(
+  module: string,
+  franchise: string
+) {
+  const q = new URLSearchParams({ module, franchise });
+  return request<{
+    module: string;
+    franchise: string;
+    items: Array<{
+      id: string;
+      title?: string | null;
+      subtitle?: string | null;
+      year?: string | null;
+      signed?: boolean;
+      collection_id?: number;
+      collection_name?: string;
+      view_kind?: string;
+      media_backend?: string;
+      artist?: string;
+      band_id?: number | null;
+      release_id?: string | null;
+      cover_url?: string | null;
+    }>;
+  }>(`${API}/hobbies/media-franchise-items?${q}`);
 }
 
 export async function createHobbyCollection(body: {

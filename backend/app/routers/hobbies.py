@@ -74,6 +74,13 @@ class CollectionCreateBody(BaseModel):
     linked: bool = False
     link_module: str | None = None
     link_tab: str | None = None
+    # Media collection (inventory surfaced in a media module).
+    is_media: bool = False
+    media_module: str | None = None
+    view_kind: str | None = None
+    pin_order: int | None = None
+    media_backend: str | None = None
+    private: bool = False
 
 
 class CollectionEnsureBody(BaseModel):
@@ -94,6 +101,10 @@ class CollectionUpdateBody(BaseModel):
     set_meta: bool = False
     pdf_enabled: bool | None = None
     allow_missing_item_conflicts: bool = False
+    media_module: str | None = None
+    view_kind: str | None = None
+    pin_order: int | None = None
+    set_media: bool = False
 
 
 class CustomFieldDef(BaseModel):
@@ -333,15 +344,94 @@ def hobbies_collections(
     }
 
 
+@router.get("/media-collections")
+def hobbies_media_collections(
+    module: str | None = Query(None),
+    only_with_items: bool = Query(False),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
+):
+    from app.media_collections import list_media_collections
+
+    return {
+        "collections": list_media_collections(
+            db,
+            user.usr_id,
+            module=module,
+            nsfw_unlocked=nsfw_unlocked,
+            only_with_items=only_with_items,
+        )
+    }
+
+
+@router.get("/media-franchise-subjects")
+def hobbies_media_franchise_subjects(
+    module: str = Query(..., min_length=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
+):
+    from app.media_collections import list_franchise_subjects
+
+    return {
+        "module": module,
+        "subjects": list_franchise_subjects(
+            db, user.usr_id, module=module, nsfw_unlocked=nsfw_unlocked
+        ),
+    }
+
+
+@router.get("/media-franchise-items")
+def hobbies_media_franchise_items(
+    module: str = Query(..., min_length=1),
+    franchise: str = Query(..., min_length=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
+):
+    from app.media_collections import list_franchise_items
+
+    return {
+        "module": module,
+        "franchise": franchise,
+        "items": list_franchise_items(
+            db,
+            user.usr_id,
+            module=module,
+            franchise=franchise,
+            nsfw_unlocked=nsfw_unlocked,
+        ),
+    }
+
+
 @router.post("/collections")
 def hobbies_create_collection(
     body: CollectionCreateBody,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
 ):
     try:
+        if body.private and not nsfw_unlocked:
+            raise HTTPException(
+                403, "Private collections require NSFW unlock (mystacknsfw)"
+            )
         preset = (body.preset or "custom").strip().casefold()
         meta = body.meta.model_dump() if body.meta is not None else None
+        if body.is_media or preset == "media" or body.media_module:
+            return create_collection(
+                db,
+                user.usr_id,
+                name=body.name,
+                preset="media",
+                is_media=True,
+                media_module=body.media_module,
+                view_kind=body.view_kind,
+                pin_order=body.pin_order,
+                media_backend=body.media_backend,
+                private=body.private,
+            )
         if body.linked or preset == "linked":
             return create_collection(
                 db,
@@ -351,6 +441,7 @@ def hobbies_create_collection(
                 linked=True,
                 link_module=body.link_module,
                 link_tab=body.link_tab,
+                private=body.private,
             )
         if preset in ("custom", "generic"):
             return create_custom_collection(
@@ -377,6 +468,7 @@ def hobbies_create_collection(
             meta=meta,
             pdf_enabled=body.pdf_enabled,
             allow_missing_item_conflicts=body.allow_missing_item_conflicts,
+            private=body.private,
         )
     except ValueError as e:
         raise _http_from_hobby_value_error(e) from e
@@ -490,11 +582,10 @@ def hobbies_update_collection(
     _accessible_collection(
         db, user, collection_id, nsfw_unlocked=nsfw_unlocked
     )
-    if body.private is not None:
-        if not is_admin_role(user.usr_role_id):
-            raise HTTPException(403, "Admin profile required")
-        if not nsfw_unlocked:
-            raise HTTPException(403, "NSFW unlock required")
+    if body.private is not None and not nsfw_unlocked:
+        raise HTTPException(
+            403, "Private collections require NSFW unlock (mystacknsfw)"
+        )
     try:
         result = update_collection(
             db,
@@ -519,6 +610,25 @@ def hobbies_update_collection(
             pdf_enabled=body.pdf_enabled,
             allow_missing_item_conflicts=body.allow_missing_item_conflicts,
         )
+        if body.set_media or body.media_module or body.view_kind is not None or body.pin_order is not None:
+            from app.media_collections import (
+                serialize_media_collection,
+                update_media_fields,
+            )
+
+            row = get_collection(db, user.usr_id, collection_id)
+            if row:
+                update_media_fields(
+                    db,
+                    row,
+                    module=body.media_module,
+                    view_kind=body.view_kind,
+                    pin_order=body.pin_order,
+                )
+                db.commit()
+                result = serialize_media_collection(
+                    db, user.usr_id, row, nsfw_unlocked=nsfw_unlocked
+                )
     except ValueError as e:
         raise _http_from_hobby_value_error(e) from e
     if not result:

@@ -91,7 +91,14 @@ const STORAGE_KEY = "mystack.globalMusicPlayer.v2";
 const LEGACY_SESSION_KEY = "mystack.globalMusicPlayer.v1";
 const listeners = new Set<() => void>();
 
+/** Natural queue advance: preload early, then 1s out/in fade. Manual jumps hard-cut. */
+const CROSSFADE_MS = 1000;
+const CROSSFADE_START_S = 1.0;
+const PRELOAD_LEAD_S = 2.5;
+
 let audioEl: HTMLAudioElement | null = null;
+/** Standby element for preloading / crossfading the upcoming track. */
+let audioIncoming: HTMLAudioElement | null = null;
 let queue: GlobalMusicTrack[] = [];
 let originalQueue: GlobalMusicTrack[] = [];
 let index = -1;
@@ -108,8 +115,14 @@ let peekTimer: ReturnType<typeof setTimeout> | null = null;
 let queueOpen = false;
 let visualizerOpen = false;
 let userId: number | undefined;
-let endedHandlerAttached = false;
+const wiredAudio = new WeakSet<HTMLAudioElement>();
 let restoredPaused = false;
+let fadeRaf: number | null = null;
+let fadeGen = 0;
+let preloadedIndex = -1;
+let preloadedUrl = "";
+/** True while a natural-end crossfade is running (primary already swapped). */
+let crossfading = false;
 /** Cached for useSyncExternalStore — must be referentially stable until notify(). */
 let snapshot: GlobalMusicSnapshot = {
   queue: [],
@@ -164,33 +177,82 @@ function streamUrlFor(track: GlobalMusicTrack): string {
   return musicStreamUrl(track.path);
 }
 
+function makeAudioElement(): HTMLAudioElement {
+  const el = new Audio();
+  el.preload = "auto";
+  el.volume = volume;
+  wireAudio(el);
+  return el;
+}
+
 function ensureAudio(): HTMLAudioElement | null {
   if (typeof Audio === "undefined") return null;
-  if (!audioEl) {
-    audioEl = new Audio();
-    audioEl.preload = "auto";
-    audioEl.volume = volume;
-    wireAudio(audioEl);
-  }
+  if (!audioEl) audioEl = makeAudioElement();
   return audioEl;
 }
 
+function ensureIncoming(): HTMLAudioElement | null {
+  if (typeof Audio === "undefined") return null;
+  if (!audioIncoming) audioIncoming = makeAudioElement();
+  return audioIncoming;
+}
+
+function cancelCrossfade() {
+  fadeGen += 1;
+  crossfading = false;
+  if (fadeRaf != null) {
+    window.cancelAnimationFrame(fadeRaf);
+    fadeRaf = null;
+  }
+  if (audioIncoming) {
+    try {
+      audioIncoming.pause();
+    } catch {
+      /* ignore */
+    }
+  }
+  if (audioEl) audioEl.volume = volume;
+  preloadedIndex = -1;
+  preloadedUrl = "";
+}
+
+function silenceElement(el: HTMLAudioElement | null) {
+  if (!el) return;
+  try {
+    el.pause();
+  } catch {
+    /* ignore */
+  }
+  el.removeAttribute("src");
+  try {
+    el.load();
+  } catch {
+    /* ignore */
+  }
+  el.volume = volume;
+}
+
 function wireAudio(el: HTMLAudioElement) {
-  if (endedHandlerAttached) return;
-  endedHandlerAttached = true;
+  if (wiredAudio.has(el)) return;
+  wiredAudio.add(el);
   el.addEventListener("timeupdate", () => {
+    if (el !== audioEl) return;
     progress = el.currentTime || 0;
     notify();
+    maybePrepareCrossfade(el);
   });
   el.addEventListener("loadedmetadata", () => {
+    if (el !== audioEl) return;
     duration = el.duration || 0;
     notify();
   });
   el.addEventListener("durationchange", () => {
+    if (el !== audioEl) return;
     duration = el.duration || 0;
     notify();
   });
   el.addEventListener("play", () => {
+    if (el !== audioEl) return;
     playing = true;
     setPlaybackPlaying(true);
     const t = currentTrack();
@@ -199,19 +261,147 @@ function wireAudio(el: HTMLAudioElement) {
     persist();
   });
   el.addEventListener("pause", () => {
+    if (el !== audioEl) return;
+    // Ignore pause while the outgoing element is being faded/stopped.
+    if (crossfading) return;
     playing = false;
     onPlaybackPaused(userId);
     notify();
     persist();
   });
   el.addEventListener("ended", () => {
+    if (el !== audioEl) return;
+    if (crossfading) return;
     void handleEnded();
   });
   el.addEventListener("volumechange", () => {
+    if (el !== audioEl) return;
+    if (crossfading || fadeRaf != null) return;
     volume = el.volume;
     notify();
     persist();
   });
+}
+
+function nextAdvanceIndex(): number | null {
+  if (repeatOne) return null;
+  if (index + 1 < queue.length) return index + 1;
+  return null;
+}
+
+function preloadUpcoming(nextIdx: number) {
+  const track = queue[nextIdx];
+  if (!track) return;
+  const incoming = ensureIncoming();
+  if (!incoming) return;
+  const url = streamUrlFor(track);
+  if (preloadedIndex === nextIdx && preloadedUrl === url && incoming.src) {
+    return;
+  }
+  incoming.src = url;
+  incoming.preload = "auto";
+  try {
+    incoming.load();
+  } catch {
+    /* ignore */
+  }
+  preloadedIndex = nextIdx;
+  preloadedUrl = url;
+}
+
+function maybePrepareCrossfade(el: HTMLAudioElement) {
+  if (el !== audioEl || crossfading || fadeRaf != null) return;
+  if (!playing || el.paused || repeatOne) return;
+  const dur = el.duration;
+  if (!Number.isFinite(dur) || dur <= CROSSFADE_START_S + 0.15) return;
+  const remaining = dur - (el.currentTime || 0);
+  if (remaining > PRELOAD_LEAD_S) return;
+
+  const nextIdx = nextAdvanceIndex();
+  if (nextIdx == null) return;
+
+  if (remaining > CROSSFADE_START_S) {
+    preloadUpcoming(nextIdx);
+    return;
+  }
+
+  // Within the last second — start crossfade (preload first if needed).
+  preloadUpcoming(nextIdx);
+  void startNaturalCrossfade(nextIdx);
+}
+
+async function startNaturalCrossfade(nextIdx: number) {
+  if (crossfading || nextIdx < 0 || nextIdx >= queue.length) return;
+  const from = audioEl;
+  const to = ensureIncoming();
+  if (!from || !to) return;
+  const track = queue[nextIdx];
+  if (!track) return;
+
+  const url = streamUrlFor(track);
+  if (preloadedIndex !== nextIdx || preloadedUrl !== url || !to.src) {
+    to.src = url;
+    preloadedIndex = nextIdx;
+    preloadedUrl = url;
+  }
+
+  const gen = ++fadeGen;
+  crossfading = true;
+  const startVol = from.volume > 0 ? from.volume : volume;
+  to.volume = 0;
+
+  try {
+    await to.play();
+  } catch {
+    // Can't start incoming — abort fade; let natural `ended` hard-cut.
+    crossfading = false;
+    if (gen === fadeGen) {
+      to.volume = volume;
+      from.volume = volume;
+    }
+    return;
+  }
+  if (gen !== fadeGen) return;
+
+  const prevId = currentTrack()?.id ?? null;
+  index = nextIdx;
+  // Primary becomes the incoming track so UI/progress/session follow it.
+  audioEl = to;
+  audioIncoming = from;
+  publishSession(track, to);
+  applyPlaybackThemeFromCover(track.coverUrl ?? null, userId);
+  reportPlay(track);
+  if (barHidden && track.id !== prevId) scheduleBarPeek();
+  duration = to.duration || 0;
+  progress = to.currentTime || 0;
+  playing = true;
+  setPlaybackPlaying(true);
+  notify();
+
+  const startedAt = performance.now();
+  const tick = (now: number) => {
+    if (gen !== fadeGen) return;
+    const t = Math.min(1, (now - startedAt) / CROSSFADE_MS);
+    const ease = t * t * (3 - 2 * t); // smoothstep
+    from.volume = startVol * (1 - ease);
+    to.volume = volume * ease;
+    progress = to.currentTime || 0;
+    if (to.duration) duration = to.duration;
+    notify();
+    if (t < 1) {
+      fadeRaf = window.requestAnimationFrame(tick);
+      return;
+    }
+    fadeRaf = null;
+    crossfading = false;
+    silenceElement(from);
+    to.volume = volume;
+    preloadedIndex = -1;
+    preloadedUrl = "";
+    persist();
+    notify();
+  };
+  fadeRaf = window.requestAnimationFrame(tick);
 }
 
 function persist() {
@@ -331,6 +521,9 @@ async function loadIndex(
   autoPlay: boolean,
   opts?: { previousId?: string | null; peek?: boolean }
 ) {
+  // Manual / immediate jumps — cancel any in-flight natural crossfade.
+  cancelCrossfade();
+  silenceElement(audioIncoming);
   const el = ensureAudio();
   if (!el) return;
   if (i < 0 || i >= queue.length) {
@@ -349,6 +542,7 @@ async function loadIndex(
   const track = queue[i];
   const url = streamUrlFor(track);
   resumeBeatAudioContext();
+  el.volume = volume;
   el.src = url;
   publishSession(track, el);
   applyPlaybackThemeFromCover(track.coverUrl ?? null, userId);
@@ -411,6 +605,9 @@ function normalizeOne(track: GlobalMusicTrack): GlobalMusicTrack | null {
 }
 
 async function handleEnded() {
+  // Natural end without a successful crossfade (short tracks, last song, etc.).
+  cancelCrossfade();
+  silenceElement(audioIncoming);
   const el = ensureAudio();
   if (!el) return;
   if (repeatOne && index >= 0) {
@@ -439,17 +636,13 @@ async function handleEnded() {
 }
 
 function clearPlayback(clearStorage: boolean) {
+  cancelCrossfade();
   const el = audioEl;
   if (el) {
-    el.pause();
-    el.removeAttribute("src");
-    try {
-      el.load();
-    } catch {
-      /* ignore */
-    }
+    silenceElement(el);
     if (mediaSessionOwnsElement(el)) clearNowPlaying();
   }
+  silenceElement(audioIncoming);
   queue = [];
   originalQueue = [];
   index = -1;
@@ -637,9 +830,16 @@ export function globalMusicPlayList(
   void loadIndex(index, opts?.autoPlay !== false, { previousId });
 }
 
+function hardCutStandby() {
+  cancelCrossfade();
+  silenceElement(audioIncoming);
+  if (audioEl) audioEl.volume = volume;
+}
+
 export function globalMusicToggle() {
   const el = ensureAudio();
   if (!el || !currentTrack()) return;
+  hardCutStandby();
   if (el.paused) {
     resumeBeatAudioContext();
     void el.play().catch(() => {});
@@ -649,18 +849,44 @@ export function globalMusicToggle() {
 }
 
 export function globalMusicPause() {
+  hardCutStandby();
   audioEl?.pause();
 }
 
 export function globalMusicResume() {
   const el = audioEl;
   if (!el || !currentTrack()) return;
+  hardCutStandby();
   resumeBeatAudioContext();
   void el.play().catch(() => {});
 }
 
 export function globalMusicNext() {
-  void handleEnded();
+  // Explicit skip — hard cut, no crossfade.
+  hardCutStandby();
+  if (repeatOne && index >= 0) {
+    const el = ensureAudio();
+    if (el) {
+      el.currentTime = 0;
+      void el.play().catch(() => {});
+    }
+    return;
+  }
+  if (index + 1 < queue.length) {
+    void loadIndex(index + 1, true);
+    return;
+  }
+  if (shuffle && originalQueue.length > 1) {
+    const justId = currentTrack()?.id ?? null;
+    queue = buildShuffledOrder(originalQueue, null);
+    if (justId && queue.length > 1 && queue[0]?.id === justId) {
+      const first = queue.shift()!;
+      queue.push(first);
+    }
+    void loadIndex(0, true);
+    return;
+  }
+  clearPlayback(true);
 }
 
 /** Jump to a queue index and play (used by the queue list). */
@@ -680,6 +906,7 @@ export function globalMusicPlayAt(i: number) {
 export function globalMusicPrev() {
   const el = ensureAudio();
   if (!el || !currentTrack()) return;
+  hardCutStandby();
   if ((el.currentTime || 0) > 3) {
     el.currentTime = 0;
     progress = 0;
@@ -698,6 +925,7 @@ export function globalMusicPrev() {
 export function globalMusicSeekRatio(ratio: number) {
   const el = ensureAudio();
   if (!el || !duration) return;
+  hardCutStandby();
   const next = Math.max(0, Math.min(1, ratio)) * duration;
   el.currentTime = next;
   progress = next;
@@ -710,7 +938,9 @@ export function globalMusicSetVolume(v: number) {
   const next = Math.max(0, Math.min(1, v));
   volume = next;
   const el = ensureAudio();
-  if (el) el.volume = next;
+  if (el && !crossfading) el.volume = next;
+  // During a fade the rAF tick ramps toward `volume`; standby stays quiet.
+  if (audioIncoming && !crossfading) audioIncoming.volume = next;
   notify();
   persist();
 }

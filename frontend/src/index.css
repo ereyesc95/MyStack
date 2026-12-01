@@ -35490,6 +35490,13 @@ button.series-audio-player__source-link:focus-visible {
   position: relative;
   min-height: 2.25rem;
 }
+.merch-browse__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  padding: 0 0.5rem;
+}
 .merch-browse__tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -39036,4 +39043,35 @@ html[data-phone] .global-music-bar__viz-hit {
   .mystack-screensaver__ms-word .mystack-wordmark__my {
     transition: none;
   }
+}
+
+/* Music — Collections subtabs (Records / Merch / …) */
+.music-collections-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  padding: 0.45rem 1rem 0.55rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #333) 70%, transparent);
+  background: color-mix(in srgb, var(--panel, #121212) 88%, transparent);
+}
+.music-collections-subbar__tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--text, #eee) 62%, transparent);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.35rem 0.15rem;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.music-collections-subbar__tab:hover {
+  color: var(--text, #eee);
+}
+.music-collections-subbar__tab.is-active {
+  color: var(--accent, #c9a227);
+  border-bottom-color: var(--accent, #c9a227);
 }

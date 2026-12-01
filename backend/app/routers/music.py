@@ -3634,6 +3634,21 @@ def merch_list(
     return list_merch_items(db)
 
 
+@router.get("/merch/export.xlsx")
+def merch_export(
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    from app.merch_excel import export_merch_xlsx
+
+    data = export_merch_xlsx(db)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Merch.xlsx"'},
+    )
+
+
 @router.get("/merch/categories")
 def merch_categories_list(
     db: Session = Depends(get_db),

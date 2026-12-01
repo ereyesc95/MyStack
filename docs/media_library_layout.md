@@ -32,7 +32,7 @@ HobbyStack **collections** are profile DB rows; on-disk art lives under `Hobbies
 | `{Item}.*` | Per-item images / PDFs (no collection-name prefix) |
 | `desktop.ini` / `folder.ico` | Explorer customization (module root uses `assets/icons/Hobbies.png`) |
 
-**Local vs Linked:** New collections default to **Local** (item table + optional Limited meta/columns). **Linked** collections are hub tiles only — they store Cover/Icon/Logo under `Hobbies/{Name}/` and open another module tab (Music Collection, Series Catalog, Files/{Tab}, etc.). Home tabs and the Hobbies module are not linkable. Editing a hub card (hover pencil) updates name + art; saving art for the synthetic Music tile creates a Linked Music → Music/Collection row and ensures `Hobbies/Music/`.
+**Local / Media / Linked:** New hobby collections default to **Local** (item table + optional Limited meta/columns). **Media** collections (`preset=media`) are inventories owned by HobbyStack but surfaced inside a media module’s **COLLECTIONS** tab — Music **Records** / **Merch**, and Movies/Series/Books/Games **Physical** (backed by leaf owned/signed markers until a unified item store). Empty media collections are not auto-created; Records/Merch/Physical appear when the profile has items. **Linked** remains a hub-tile deep-link to another module tab (legacy Music Collection/Merch links migrate to Media). Private Media/Linked require NSFW unlock (`mystacknsfw`). Home tabs and the Hobbies module itself are not linkable. Editing a hub card (hover pencil) updates name + art.
 
 PDF links prefer `Hobbies/{Collection}/{Stem}.pdf`, then fall back to a Books library match by Theme/year when present.
 

@@ -1,6 +1,6 @@
 ================================================================================
 MyStack — AGENT HANDOFF (cross-machine / new Cursor workspace)
-Last updated: 2026-11-12
+Last updated: 2026-12-01
 Local folder (expected): C:\Users\reyedu01\AI Projects\MyStack
 GitHub: https://github.com/ereyesc95/MyStack.git · branch: master only
 Product name: MyStack (formerly developed under folder/repo name MediaStack)
@@ -521,6 +521,38 @@ NSFW gating               → adult_content.py + deps.get_nsfw_unlocked + auth p
 Admin Setup / play local  → adminSetupContext, media open-local API
 
 
+================================================================================
+24. MEDIA COLLECTIONS (2026-12)
+================================================================================
+
+HobbyStack owns **media collections** (replacing Linked for inventories):
+
+- Flag: preset ``media`` + meta.media { module, view_kind: catalog|gallery,
+  pin_order, backend: records|merch|ownership|native }
+- Private: create/see/edit only with mystacknsfw unlock; per-profile always
+- Music: Records (catalog/records) + Merch (gallery/merch) auto-ensured when
+  the profile has items; empty collections are not created
+- Movies/Series/Books/Games: Physical (catalog/ownership) auto-ensured when the
+  profile has owned/signed leaves (leaf_ownership bridge). Marking Owned on a
+  leaf page triggers ensure.
+- Module UI: one COLLECTION**S** tab when any media collection has items;
+  Music subbar when 2+ (Records/Merch); other modules show Physical browse
+- Excel:
+  - Records — Collection.xlsx import/export (unchanged)
+  - Merch — Merch.xlsx export (disk Souvenirs inventory; no import)
+  - Physical — {Module}-Physical.xlsx import/export (folder paths + owned/signed)
+- Franchises (HobbyStack): Type (Hobbies/Music/Movies/…) → Artist/Franchise →
+  mixed items with Collection column (Records/Merch/Physical backends)
+- Code: backend/app/media_collections.py, ownership_excel.py, merch_excel.py;
+  frontend PhysicalCollectionBrowse.tsx; APIs /api/hobbies/media-* and
+  /api/media/ownership*
+- Delete Records media collection also deletes collection_items for that user;
+  delete Physical also clears leaf_ownership rows for that module
+
+Legacy ``linked`` music collection/merch cards migrate into media on list/ensure.
+
+
 END OF HANDOFF — prefer repo docs if this file ages; update when contracts change
-(artwork home, ports, layout locks, playback priority, repo path/remote).
+(artwork home, ports, layout locks, playback priority, repo path/remote,
+media collections).
 ================================================================================

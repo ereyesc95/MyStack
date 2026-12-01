@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import io
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -37,6 +39,11 @@ class LeafOwnershipBody(BaseModel):
     leaf_id: str | None = None
     owned: bool | None = None
     signed: bool | None = None
+
+
+class OwnershipImportCommitBody(BaseModel):
+    module: str
+    rows: list[dict]
 
 
 def _ensure_index():
@@ -101,6 +108,7 @@ def ownership_summary(
 @router.get("/ownership")
 def ownership_list(
     module: str = Query(..., min_length=1),
+    enriched: bool = Query(False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -108,6 +116,17 @@ def ownership_list(
 
     if not normalize_module(module):
         raise HTTPException(400, "Invalid module")
+    if enriched:
+        from app.media_collections import list_ownership_display_items
+
+        items = list_ownership_display_items(db, user.usr_id, module)
+        owned_n = sum(1 for it in items if it.get("owned"))
+        signed_n = sum(1 for it in items if it.get("signed"))
+        return {
+            "module": module.casefold(),
+            "items": items,
+            "counts": {"owned": owned_n, "signed": signed_n},
+        }
     return list_module(db, user_id=user.usr_id, module=module)
 
 
@@ -147,6 +166,62 @@ def ownership_upsert(
             owned=body.owned,
             signed=body.signed,
         )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/ownership/export.xlsx")
+def ownership_export(
+    module: str = Query(..., min_length=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.leaf_ownership import normalize_module
+    from app.ownership_excel import export_ownership_xlsx
+
+    if not normalize_module(module):
+        raise HTTPException(400, "Invalid module")
+    data = export_ownership_xlsx(db, user.usr_id, module)
+    filename = f"{module.capitalize()}-Physical.xlsx"
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/ownership/import/preview")
+async def ownership_import_preview(
+    module: str = Query(..., min_length=1),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.leaf_ownership import normalize_module
+    from app.ownership_excel import preview_import
+
+    if not normalize_module(module):
+        raise HTTPException(400, "Invalid module")
+    raw = await file.read()
+    try:
+        return preview_import(db, user.usr_id, module, io.BytesIO(raw))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/ownership/import/commit")
+def ownership_import_commit(
+    body: OwnershipImportCommitBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.leaf_ownership import normalize_module
+    from app.ownership_excel import commit_import
+
+    if not normalize_module(body.module):
+        raise HTTPException(400, "Invalid module")
+    try:
+        return commit_import(db, user.usr_id, body.module, body.rows)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

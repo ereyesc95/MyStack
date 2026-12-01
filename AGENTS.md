@@ -87,12 +87,14 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 - **NSFW admin:** password `mystack` → admin, NSFW locked; `mystacknsfw` → admin + NSFW unlocked.  
   **Manage Catalog** may search/add adult titles on either; **catalog browse** hides adult-genre items until NSFW unlock.
 
-## Implementation status (2026-11)
+## Implementation status (2026-12)
 
 | Area | Status |
 |------|--------|
 | Music Audio / Video / Library / Tours | Done |
-| Physical Collection (list/cover/banner/shelf) | Done |
+| Music Physical Collection (Records list/cover/banner/shelf) | Done |
+| Media collections (HobbyStack Media + module COLLECTIONS) | Done (2026-12) |
+| Movies/Series/Books/Games Physical (owned → media) | Done (ownership bridge) |
 | Listening streaks + Wrapped | Done |
 | Series / Movies / Books | Done (franchise + leaf, cast, related, quiz) |
 | Games module UI | Done (shared series chrome + quiz + IGDB import) |
@@ -126,6 +128,9 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 | `backend/app/catalog_paging.py` | Letter paging; `films_letters` for Films scope |
 | `backend/app/media_paths_util.py` | `resolve_media_entry()` — symlinks, `.path`, `.lnk` |
 | `frontend/src/components/series/*` | Shared franchise/leaf UI |
+| `backend/app/media_collections.py` | Media collection ensure/list/franchise subjects |
+| `backend/app/leaf_ownership.py` | Per-profile owned/signed leaf markers |
+| `frontend/src/components/PhysicalCollectionBrowse.tsx` | Non-music Physical COLLECTIONS browse |
 | `frontend/src/franchiseHome.ts` | Cross-module entry referrer / tab order |
 | `frontend/src/routeSlug.ts` / `routeResolve.ts` / `*Route.ts` | URL helpers |
 
@@ -139,10 +144,22 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 - **Special chars:** `█` → `'`, `■` → `,`
 - **Franchise slug:** casefold + whitespace normalize; aliases off by default
 
+## Media collections (2026-12)
+
+- HobbyStack **Media** preset (`meta.media`: module, `catalog`|`gallery`, pin_order, backend)
+- Backends: `records` / `merch` (Music), `ownership` (Physical for Movies/Series/Books/Games), `native`
+- Private media collections require **mystacknsfw**
+- Module **COLLECTIONS** tab appears only when a media collection has items (Music: Records/Merch subbar; other modules: Physical)
+- Marking a leaf **Owned** ensures that module’s Physical media card
+- Excel: Records import/export; Merch export; Physical ownership import/export
+- Franchises (HobbyStack) Type → subject → mixed items with Collection column
+- Code: `backend/app/media_collections.py`, `PhysicalCollectionBrowse.tsx`; APIs under `/api/hobbies/media-*` + `/api/media/ownership*`
+- See [AGENT_HANDOFF.txt](AGENT_HANDOFF.txt) §24
+
 ## Next work (in order)
 
-1. Opportunistic UX polish as issues surface in day-to-day use
-2. Optional later: deeper Files nesting, drag-drop upload, larger Wrapped history backfill
+1. Optional later: unified native item store (retire ownership/records/merch bridges)
+2. Opportunistic UX polish as issues surface in day-to-day use
 
 ## Quick dev commands
 

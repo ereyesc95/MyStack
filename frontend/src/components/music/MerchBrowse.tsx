@@ -7,6 +7,7 @@ import {
 import {
   createMerchCategory,
   deleteMerchCategory,
+  exportMerchXlsx,
   fetchMerch,
   fetchMerchCategories,
   updateMerchCategory,
@@ -20,6 +21,7 @@ import {
   IconCardCover,
   IconCardLandscape,
   IconCardPortrait,
+  IconPage,
 } from "../MenuIcons";
 import ExpandableFilterSearch from "../ExpandableFilterSearch";
 import ModalPortal from "../ModalPortal";
@@ -50,6 +52,7 @@ function eventDateLabel(item: MerchItem): string {
 
 export type MerchBrowseApi = {
   openCategories: () => void;
+  exportExcel: () => void;
 };
 
 type Props = {
@@ -85,10 +88,26 @@ export default function MerchBrowse({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
 
+  const onExportExcel = () => {
+    void exportMerchXlsx()
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "Merch.xlsx";
+        a.click();
+        URL.revokeObjectURL(url);
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : "Export failed");
+      });
+  };
+
   useEffect(() => {
     if (!manageApiRef) return;
     manageApiRef.current = {
       openCategories: () => setSettingsOpen(true),
+      exportExcel: onExportExcel,
     };
     return () => {
       manageApiRef.current = null;
@@ -184,13 +203,19 @@ export default function MerchBrowse({
             </button>
           ))}
         </div>
-        <ExpandableFilterSearch
-          className="merch-browse__search"
-          value={search}
-          onChange={setSearch}
-          placeholder="Search"
-          ariaLabel="Search merch"
-        />
+        <div className="merch-browse__actions">
+          <button type="button" className="btn" onClick={onExportExcel}>
+            <IconPage className="collection-browse__empty-icon" />
+            Export Excel
+          </button>
+          <ExpandableFilterSearch
+            className="merch-browse__search"
+            value={search}
+            onChange={setSearch}
+            placeholder="Search"
+            ariaLabel="Search merch"
+          />
+        </div>
       </div>
 
       {error ? <p className="error merch-browse__status">{error}</p> : null}

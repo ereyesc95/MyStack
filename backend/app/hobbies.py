@@ -15,7 +15,8 @@ from app.paths import ASSETS_DIR, ensure_assets_dir
 PRESETS = (
     "generic",
     "custom",
-    "linked",
+    "linked",  # legacy; prefer "media"
+    "media",
     "marbles",
     "puzzle",
     "cube",
@@ -44,12 +45,14 @@ PRESET_LABELS = {
     "generic": "General",
     "custom": "Custom",
     "linked": "Linked",
+    "media": "Media",
 }
 
 # Named / freeform collections (many allowed per profile).
-MULTI_INSTANCE_PRESETS = frozenset({"custom", "generic", "linked"})
+MULTI_INSTANCE_PRESETS = frozenset({"custom", "generic", "linked", "media"})
 
 # Modules that may be linked from HobbyStack (no Hobbies; no home-only deep links).
+# Prefer media collections for music/series/movies/books/games inventories.
 _LINKABLE_MODULES = (
     "music",
     "series",
@@ -1021,19 +1024,58 @@ def serialize_collection(
         fields = raw_fields
     art = _collection_art_bundle(row)
     link = meta.get("link") if isinstance(meta.get("link"), dict) else None
-    linked = row.hbc_preset == "linked" or bool(link)
+    media_blob = meta.get("media") if isinstance(meta.get("media"), dict) else None
+    is_media = row.hbc_preset == "media" or bool(media_blob)
+    linked = (row.hbc_preset == "linked" or bool(link)) and not is_media
+    # Media collections use module backends / future native items — no local columns.
+    portal = linked or is_media
+    media_module = None
+    view_kind = None
+    pin_order = None
+    media_backend = None
+    if is_media:
+        try:
+            from app.media_collections import media_spec_from_row
+
+            spec = media_spec_from_row(row)
+            if spec:
+                media_module = spec.get("module")
+                view_kind = spec.get("view_kind")
+                pin_order = spec.get("pin_order")
+                media_backend = spec.get("backend")
+        except Exception:
+            media_module = (media_blob or {}).get("module")
+            view_kind = (media_blob or {}).get("view_kind")
+            pin_order = (media_blob or {}).get("pin_order")
+            media_backend = (media_blob or {}).get("backend")
     return {
         "id": row.hbc_id,
         "name": _display_collection_name(row),
-        "preset": row.hbc_preset,
-        "preset_label": PRESET_LABELS.get(row.hbc_preset, row.hbc_preset),
-        "fields": fields if not linked else [],
+        "preset": "media" if is_media else row.hbc_preset,
+        "preset_label": PRESET_LABELS.get(
+            "media" if is_media else row.hbc_preset,
+            row.hbc_preset,
+        ),
+        "fields": fields if not portal else [],
         "field_labels": collection_field_labels(row),
-        "custom_fields": custom_defs if not linked else [],
+        "custom_fields": custom_defs if not portal else [],
         "is_custom": row.hbc_preset in MULTI_INSTANCE_PRESETS,
         "linked": linked,
-        "link_module": (link or {}).get("module") if linked else None,
-        "link_tab": (link or {}).get("tab") if linked else None,
+        "link_module": (link or {}).get("module") if linked else (
+            media_module if is_media else None
+        ),
+        "link_tab": (link or {}).get("tab") if linked else (
+            "collection"
+            if media_backend == "records"
+            else "merch"
+            if media_backend == "merch"
+            else None
+        ),
+        "media": is_media,
+        "media_module": media_module if is_media else None,
+        "view_kind": view_kind if is_media else None,
+        "pin_order": pin_order if is_media else None,
+        "media_backend": media_backend if is_media else None,
         # icon_url = primary display (cover preferred); mark_icon_url = icon mark
         "icon_url": art.get("cover_url")
         or art.get("icon_url")
@@ -1046,23 +1088,23 @@ def serialize_collection(
         "portrait_url": art.get("portrait_url"),
         "icon_path": row.hbc_icon_path,
         "private": collection_is_private(row),
-        "item_count": item_count if not linked else 0,
-        "limited": limited if not linked else False,
-        "collection_total": collection_total if not linked else None,
-        "year": meta.get("year") if limited and not linked else None,
-        "brand": meta.get("brand") if limited and not linked else None,
-        "theme": meta.get("theme") if limited and not linked else None,
-        "items_list": items_list if limited and not linked else [],
-        "missing": missing if limited and not linked else [],
-        "duplicates": meta.get("duplicates") if limited and not linked else [],
-        "shop_url": meta.get("shop_url") if limited and not linked else None,
-        "tutorial_url": meta.get("tutorial_url") if limited and not linked else None,
-        "items_collected": items_collected if limited and not linked else None,
-        "missing_count": missing_count if limited and not linked else None,
-        "completion_pct": completion_pct if limited and not linked else None,
-        "pdf_url": pdf_url if not linked else None,
-        "pdf_enabled": bool(limited and not linked and "pdf_url" in raw_fields),
-        "is_complete": is_complete if not linked else False,
+        "item_count": item_count if not portal else item_count,
+        "limited": limited if not portal else False,
+        "collection_total": collection_total if not portal else None,
+        "year": meta.get("year") if limited and not portal else None,
+        "brand": meta.get("brand") if limited and not portal else None,
+        "theme": meta.get("theme") if limited and not portal else None,
+        "items_list": items_list if limited and not portal else [],
+        "missing": missing if limited and not portal else [],
+        "duplicates": meta.get("duplicates") if limited and not portal else [],
+        "shop_url": meta.get("shop_url") if limited and not portal else None,
+        "tutorial_url": meta.get("tutorial_url") if limited and not portal else None,
+        "items_collected": items_collected if limited and not portal else None,
+        "missing_count": missing_count if limited and not portal else None,
+        "completion_pct": completion_pct if limited and not portal else None,
+        "pdf_url": pdf_url if not portal else None,
+        "pdf_enabled": bool(limited and not portal and "pdf_url" in raw_fields),
+        "is_complete": is_complete if not portal else False,
         "created_at": row.hbc_created_at,
         "updated_at": row.hbc_updated_at,
     }
@@ -1299,6 +1341,18 @@ def list_collections(
     db: Session, user_id: int, *, nsfw_unlocked: bool = False
 ) -> tuple[list[dict], list[str]]:
     """Return (visible collections, presets hidden because private + locked)."""
+    try:
+        from app.media_collections import (
+            count_media_collection_items,
+            ensure_music_media_collections,
+            is_media_collection,
+        )
+
+        ensure_music_media_collections(db, user_id)
+    except Exception:
+        is_media_collection = None  # type: ignore[assignment]
+        count_media_collection_items = None  # type: ignore[assignment]
+
     rows = db.scalars(
         select(HobbyCollection)
         .where(HobbyCollection.hbc_user_id == user_id)
@@ -1309,6 +1363,12 @@ def list_collections(
     for row in rows:
         if collection_is_private(row) and not nsfw_unlocked:
             hidden_private_presets.append(row.hbc_preset)
+            continue
+        media_row = bool(is_media_collection and is_media_collection(row))
+        if media_row and count_media_collection_items:
+            item_count = count_media_collection_items(db, user_id, row)
+            payload = serialize_collection(row, item_count=item_count)
+            out.append(payload)
             continue
         items = db.scalars(
             select(HobbyItem).where(HobbyItem.hbi_collection_id == row.hbc_id)
@@ -1455,11 +1515,54 @@ def create_collection(
     linked: bool = False,
     link_module: str | None = None,
     link_tab: str | None = None,
+    is_media: bool = False,
+    media_module: str | None = None,
+    view_kind: str | None = None,
+    pin_order: int | None = None,
+    media_backend: str | None = None,
+    private: bool = False,
 ) -> dict:
     title = (name or "").strip()
     if not title:
         raise ValueError("Name is required")
     preset_key = (preset or "custom").strip().casefold()
+
+    # Media collections (replaces Linked for inventories).
+    want_media = (
+        is_media
+        or preset_key == "media"
+        or bool(media_module)
+        or (
+            isinstance(meta, dict)
+            and isinstance(meta.get("media"), dict)
+            and meta["media"].get("module")
+        )
+    )
+    if want_media:
+        from app.media_collections import create_media_collection
+
+        # Map legacy linked music tabs into backend builtins when helpful.
+        backend = media_backend
+        mod = (media_module or "").casefold()
+        kind = (view_kind or "catalog").casefold()
+        if not backend and mod == "music":
+            if kind == "gallery" or title.casefold() == "merch":
+                backend = "merch"
+                kind = "gallery"
+            elif title.casefold() in {"records", "collection", "vinyl"}:
+                backend = "records"
+                kind = "catalog"
+        return create_media_collection(
+            db,
+            user_id,
+            name=title,
+            module=media_module or "music",
+            view_kind=kind,
+            pin_order=pin_order,
+            backend=backend,
+            private=private,
+        )
+
     link = _normalize_link(
         {"module": link_module, "tab": link_tab}
         if link_module or link_tab
@@ -1468,6 +1571,22 @@ def create_collection(
         else None
     )
     if linked or preset_key == "linked" or link:
+        # Prefer media when linking Music Collection / Merch.
+        mod = str((link or {}).get("module") or "").casefold()
+        tab = str((link or {}).get("tab") or "").casefold()
+        if (mod, tab) in {("music", "collection"), ("music", "merch")}:
+            from app.media_collections import create_media_collection
+
+            return create_media_collection(
+                db,
+                user_id,
+                name="Records" if tab == "collection" else "Merch",
+                module="music",
+                view_kind="catalog" if tab == "collection" else "gallery",
+                pin_order=10 if tab == "collection" else 20,
+                backend="records" if tab == "collection" else "merch",
+                private=private,
+            )
         preset_key = "linked"
         if not link:
             raise ValueError("Linked collections require a module tab target")
@@ -1542,6 +1661,7 @@ def create_collection(
         hbc_name=title,
         hbc_preset=preset_key,
         hbc_icon_path=icon_path,
+        hbc_private=1 if private else 0,
         hbc_fields_json=(
             json.dumps(field_keys, ensure_ascii=False) if field_keys is not None else None
         ),
@@ -1931,6 +2051,30 @@ def delete_collection(db: Session, user_id: int, collection_id: int) -> bool:
             _parse_json_obj(getattr(row, "hbc_meta_json", None)).get("link")
         )
     )
+    # Media Records / Physical backends own their item stores — wipe with the card.
+    try:
+        from app.media_collections import media_spec_from_row
+        from app.models import CollectionItem, LeafOwnership
+
+        spec = media_spec_from_row(row)
+        back = (spec or {}).get("backend")
+        if back == "records":
+            for ci in db.scalars(
+                select(CollectionItem).where(CollectionItem.col_user_id == user_id)
+            ).all():
+                db.delete(ci)
+        elif back == "ownership":
+            mod = str((spec or {}).get("module") or "")
+            if mod:
+                for lo in db.scalars(
+                    select(LeafOwnership).where(
+                        LeafOwnership.lfo_user_id == user_id,
+                        LeafOwnership.lfo_module == mod,
+                    )
+                ).all():
+                    db.delete(lo)
+    except Exception:
+        pass
     items = db.scalars(
         select(HobbyItem).where(HobbyItem.hbi_collection_id == collection_id)
     ).all()

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  fetchMediaCollections,
   fetchMoviesCatalog,
   fetchMoviesFilterOptions,
   resolveBooksPath,
   resolveGamesPath,
   resolveMoviesPath,
+  type HobbyCollection,
 } from "../../api";
 import { filterAdultCards } from "../../adultContent";
 import { getStoredProfile } from "../../auth";
@@ -24,7 +26,7 @@ import {
   preferredSectionForSource,
   saveFranchiseHomeReferrer,
 } from "../../franchiseHome";
-import { getDirectFilmFromHome, getMediaEntrySource, getUniverseReturnTarget, setDirectFilmFromHome, setMediaEntrySource, takePendingCatalogBrowse } from "../../mediaEntry";
+import { getDirectFilmFromHome, getMediaEntrySource, getUniverseReturnTarget, setDirectFilmFromHome, setMediaEntrySource, takePendingCatalogBrowse, takePendingCollectionsTab } from "../../mediaEntry";
 import { shouldReturnToPhotosExclusive } from "../../photosExclusiveReturn";
 import {
   getCachedMoviesDashboard,
@@ -89,10 +91,11 @@ import SeriesBrowse, {
   type SeriesCatalogScope,
 } from "../series/SeriesBrowse";
 import SeriesSubseriesPage from "../series/SeriesSubseriesPage";
+import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
 import MoviesFranchisePage from "./MoviesFranchisePage";
 import MoviesHome from "./MoviesHome";
 
-type MoviesTab = "home" | "catalog";
+type MoviesTab = "home" | "catalog" | "collections";
 
 const MOVIES_FILTER_MODES_GROUPS: { id: SeriesFilterMode; label: string }[] = [
   { id: "name", label: "NAME" },
@@ -222,6 +225,11 @@ export default function MoviesModule({
   const [homeAudioCover, setHomeAudioCover] = useState<string | null>(null);
 
   const [tab, setTab] = useState<MoviesTab>("home");
+  useEffect(() => {
+    if (!franchiseId && takePendingCollectionsTab("movies")) {
+      setTab("collections");
+    }
+  }, [franchiseId, syncTick]);
   useModuleHomeBeatPulse({
     enabled:
       !franchiseId && (homeAudioHasSrc || homeAudioPlaying || tab === "home"),
@@ -269,6 +277,9 @@ export default function MoviesModule({
   /** True when a film was opened directly from Home (Best Movies), not via franchise hub. */
   const directFilmFromHomeRef = useRef(false);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
+  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
+    []
+  );
 
   useEffect(() => {
     clearMediaTheme(userId);
@@ -277,6 +288,7 @@ export default function MoviesModule({
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
+      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -287,6 +299,13 @@ export default function MoviesModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
+        });
+      void fetchMediaCollections({ module: "movies", onlyWithItems: true })
+        .then((res) => {
+          if (!cancelled) setMediaCollections(res.collections || []);
+        })
+        .catch(() => {
+          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -301,6 +320,11 @@ export default function MoviesModule({
       window.removeEventListener("leaf-ownership-changed", onChanged);
     };
   }, [userId, syncTick]);
+
+  const showCollectionsTab =
+    mediaCollections.length > 0 ||
+    (ownership?.counts.owned ?? 0) > 0 ||
+    tab === "collections";
 
   const ownedFilms = useMemo(
     () => markLeafCards(films, ownership),
@@ -1323,6 +1347,16 @@ export default function MoviesModule({
               loadCatalog();
             },
           },
+          ...(showCollectionsTab
+            ? [
+                {
+                  id: "collections" as const,
+                  label: "COLLECTIONS",
+                  active: tab === "collections",
+                  onClick: () => setTab("collections"),
+                },
+              ]
+            : []),
         ]}
         menu={
           <>
@@ -1547,6 +1581,30 @@ export default function MoviesModule({
             }}
           />
         </div>
+      ) : tab === "collections" ? (
+        <PhysicalCollectionBrowse
+          module="movies"
+          unitNoun="film"
+          onOpenItem={(item) => {
+            const path = item.folder_path;
+            if (!path) return;
+            void resolveMoviesPath(path)
+              .then((hit) => {
+                if (hit.film_id) {
+                  openFilm(
+                    hit.film_id,
+                    hit.work_id,
+                    "catalog",
+                    false,
+                    hit.film_title || item.title || undefined
+                  );
+                } else if (hit.work_id) {
+                  openWork(hit.work_id, undefined, undefined, "catalog");
+                }
+              })
+              .catch(() => undefined);
+          }}
+        />
       ) : (
         <SeriesBrowse
           franchises={browseFranchises}

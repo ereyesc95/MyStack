@@ -141,3 +141,20 @@ export function takePendingCatalogBrowse(
   pendingCatalogBrowse = null;
   return hit;
 }
+
+type OwnershipModule = "series" | "movies" | "books" | "games";
+
+let pendingCollectionsModule: OwnershipModule | null = null;
+
+/** One-shot: open the module COLLECTIONS (Physical) tab after navigating. */
+export function setPendingCollectionsTab(module: OwnershipModule): void {
+  pendingCollectionsModule = module;
+}
+
+export function takePendingCollectionsTab(
+  module: OwnershipModule
+): boolean {
+  if (pendingCollectionsModule !== module) return false;
+  pendingCollectionsModule = null;
+  return true;
+}

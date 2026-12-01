@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   fetchGamesCatalog,
   fetchGamesFilterOptions,
+  fetchMediaCollections,
   regenerateGamesPlatformIcons,
   resolveBooksPath,
+  resolveGamesPath,
   resolveMoviesPath,
+  type HobbyCollection,
 } from "../../api";
 import {
   getCachedGamesDashboard,
@@ -27,6 +30,7 @@ import {
   setDirectGameFromHome,
   setMediaEntrySource,
   takePendingCatalogBrowse,
+  takePendingCollectionsTab,
 } from "../../mediaEntry";
 import { shouldReturnToPhotosExclusive } from "../../photosExclusiveReturn";
 import {
@@ -89,11 +93,12 @@ import {
   isMobileAllowedPlatform,
 } from "../../gamesMobile";
 import { isPhoneLayout, useDeviceLayout } from "../../usePhoneLayout";
+import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
 import GamesHome from "./GamesHome";
 import GamesFranchisePage from "./GamesFranchisePage";
 import GamesPlatformFilter from "./GamesPlatformFilter";
 
-type GamesTab = "home" | "catalog";
+type GamesTab = "home" | "catalog" | "collections";
 
 const FILTER_MODES: { id: SeriesFilterMode; label: string }[] = [
   { id: "name", label: "TITLE" },
@@ -191,6 +196,11 @@ export default function GamesModule({
   const [tab, setTab] = useState<GamesTab>(
     franchiseId || gameId ? "catalog" : "home"
   );
+  useEffect(() => {
+    if (!franchiseId && !gameId && takePendingCollectionsTab("games")) {
+      setTab("collections");
+    }
+  }, [franchiseId, gameId, syncTick]);
   useModuleHomeBeatPulse({
     enabled:
       !franchiseId &&
@@ -231,6 +241,9 @@ export default function GamesModule({
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [platformFilter, setPlatformFilter] = useState<string | null>(null);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
+  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
+    []
+  );
   const deviceLayout = useDeviceLayout();
   const portraitMenuChrome = isPhoneLayout(deviceLayout);
   const mobileGated = isGamesMobileGated(deviceLayout);
@@ -238,6 +251,7 @@ export default function GamesModule({
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
+      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -248,6 +262,13 @@ export default function GamesModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
+        });
+      void fetchMediaCollections({ module: "games", onlyWithItems: true })
+        .then((res) => {
+          if (!cancelled) setMediaCollections(res.collections || []);
+        })
+        .catch(() => {
+          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -262,6 +283,11 @@ export default function GamesModule({
       window.removeEventListener("leaf-ownership-changed", onChanged);
     };
   }, [userId, syncTick]);
+
+  const showCollectionsTab =
+    mediaCollections.length > 0 ||
+    (ownership?.counts.owned ?? 0) > 0 ||
+    tab === "collections";
 
   const visiblePlatforms = useMemo(
     () => (mobileGated ? filterMobileAllowedPlatforms(platforms) : platforms),
@@ -1171,6 +1197,16 @@ export default function GamesModule({
               loadCatalog();
             },
           },
+          ...(showCollectionsTab
+            ? [
+                {
+                  id: "collections" as const,
+                  label: "COLLECTIONS",
+                  active: tab === "collections",
+                  onClick: () => setTab("collections"),
+                },
+              ]
+            : []),
         ]}
         menu={
           <>
@@ -1376,6 +1412,24 @@ export default function GamesModule({
             }}
           />
         </div>
+      ) : tab === "collections" ? (
+        <PhysicalCollectionBrowse
+          module="games"
+          unitNoun="game"
+          onOpenItem={(item) => {
+            const path = item.folder_path;
+            if (!path) return;
+            void resolveGamesPath(path)
+              .then((hit) => {
+                if (hit.game_id) {
+                  openGame(hit.game_id, hit.franchise_id, "catalog");
+                } else if (hit.franchise_id) {
+                  openFranchise(hit.franchise_id, undefined, "overview", "catalog");
+                }
+              })
+              .catch(() => undefined);
+          }}
+        />
       ) : (
         <SeriesBrowse
           franchises={browseFranchises}

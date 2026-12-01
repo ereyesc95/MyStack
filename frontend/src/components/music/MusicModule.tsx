@@ -11,7 +11,9 @@ import {
   fetchArtistCards,
   fetchFilterOptions,
   fetchGlobalLiveShowsCard,
+  fetchMediaCollections,
   fetchUserPlaylists,
+  type HobbyCollection,
 } from "../../api";
 import {
   getGlobalMusicAudioElement,
@@ -129,6 +131,7 @@ import {
   IconHeadphones,
   IconLineup,
   IconList,
+  IconPage,
   IconPencil,
   IconStar,
   IconUniverse,
@@ -305,6 +308,9 @@ export default function MusicModule({
   /** Hold COLLECTION out of the strip until known so it doesn't pop in late. */
   const [collectionPresenceReady, setCollectionPresenceReady] = useState(
     () => getCachedCollectionHasItems() != null
+  );
+  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
+    []
   );
   const collectionManageRef = useRef<CollectionBrowseApi | null>(null);
   const pendingCollectionManual = useRef(false);
@@ -734,6 +740,74 @@ export default function MusicModule({
       window.removeEventListener("collection-changed", onChanged);
     };
   }, [userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      setMediaCollections([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      void fetchMediaCollections({ module: "music", onlyWithItems: true })
+        .then((res) => {
+          if (!cancelled) setMediaCollections(res.collections || []);
+        })
+        .catch(() => {
+          if (!cancelled) setMediaCollections([]);
+        });
+    };
+    load();
+    const onChanged = () => load();
+    window.addEventListener("collection-changed", onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("collection-changed", onChanged);
+    };
+  }, [userId, collectionHasItems]);
+
+  const musicMediaCols = useMemo(() => {
+    // Prefer API media collections; fall back to legacy tab presence.
+    if (mediaCollections.length) return mediaCollections;
+    const fallback: HobbyCollection[] = [];
+    if (collectionHasItems) {
+      fallback.push({
+        id: -1,
+        name: "Records",
+        preset: "media",
+        preset_label: "Media",
+        fields: [],
+        item_count: 1,
+        media: true,
+        media_module: "music",
+        view_kind: "catalog",
+        media_backend: "records",
+        pin_order: 10,
+      });
+    }
+    return fallback;
+  }, [mediaCollections, collectionHasItems]);
+
+  const showCollectionsTab =
+    musicMediaCols.length > 0 || tab === "collection" || tab === "merch";
+
+  const collectionsSubActive = useMemo(() => {
+    if (tab === "merch") {
+      return (
+        musicMediaCols.find((c) => c.media_backend === "merch") ||
+        musicMediaCols.find((c) => c.view_kind === "gallery") ||
+        null
+      );
+    }
+    if (tab === "collection") {
+      return (
+        musicMediaCols.find((c) => c.media_backend === "records") ||
+        musicMediaCols.find((c) => c.view_kind === "catalog") ||
+        musicMediaCols[0] ||
+        null
+      );
+    }
+    return null;
+  }, [tab, musicMediaCols]);
 
   useEffect(() => {
     if (tab !== "collection" || !pendingCollectionManual.current) return;
@@ -1606,13 +1680,20 @@ export default function MusicModule({
                     active: tab === "playlists",
                     onClick: () => onTab("playlists"),
                   },
-                  ...(collectionHasItems || tab === "collection"
+                  ...(showCollectionsTab
                     ? [
                         {
-                          id: "collection" as const,
-                          label: "COLLECTION",
-                          active: tab === "collection",
-                          onClick: () => onTab("collection"),
+                          id: "collections" as const,
+                          label: "COLLECTIONS",
+                          active: tab === "collection" || tab === "merch",
+                          onClick: () => {
+                            const first = musicMediaCols[0];
+                            if (first?.media_backend === "merch") {
+                              onTab("merch");
+                            } else {
+                              onTab("collection");
+                            }
+                          },
                         },
                       ]
                     : []),
@@ -1621,12 +1702,6 @@ export default function MusicModule({
                     label: "EVENTS",
                     active: tab === "events",
                     onClick: () => onTab("events"),
-                  },
-                  {
-                    id: "merch",
-                    label: "MERCH",
-                    active: tab === "merch",
-                    onClick: () => onTab("merch"),
                   },
                 ]
               : []
@@ -1946,6 +2021,15 @@ export default function MusicModule({
                           </button>
                         </>
                       ) : null}
+                      {tab === "merch" ? (
+                        <button
+                          type="button"
+                          onClick={() => merchManageRef.current?.exportExcel()}
+                        >
+                          <IconPage className="menu-item-icon" />
+                          Export Merch Excel
+                        </button>
+                      ) : null}
                       {tab === "merch" && isAdmin ? (
                         <button
                           type="button"
@@ -1965,6 +2049,43 @@ export default function MusicModule({
           }
         />
       )}
+
+      {showModuleChrome &&
+      (tab === "collection" || tab === "merch") &&
+      musicMediaCols.length > 1 ? (
+        <div
+          className="music-collections-subbar"
+          role="tablist"
+          aria-label="Collections"
+        >
+          {musicMediaCols.map((col) => {
+            const isRecords =
+              col.media_backend === "records" || col.view_kind === "catalog";
+            const isMerch =
+              col.media_backend === "merch" || col.view_kind === "gallery";
+            const active =
+              (tab === "collection" && isRecords) ||
+              (tab === "merch" && isMerch) ||
+              (collectionsSubActive?.id === col.id &&
+                ((tab === "collection" && isRecords) ||
+                  (tab === "merch" && isMerch)));
+            return (
+              <button
+                key={col.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`music-collections-subbar__tab${
+                  active ? " is-active" : ""
+                }`}
+                onClick={() => onTab(isMerch ? "merch" : "collection")}
+              >
+                {col.name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {error && showModuleChrome && <div className="error">{error}</div>}
 

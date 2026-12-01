@@ -29,6 +29,8 @@ import {
   fetchHobbyPresets,
   fetchHobbyThemeItems,
   fetchHobbyThemes,
+  fetchMediaFranchiseItems,
+  fetchMediaFranchiseSubjects,
   previewHobbyImport,
   updateHobbyCollection,
   updateHobbyItem,
@@ -540,9 +542,13 @@ export default function HobbiesModule({
     () =>
       collections.find(
         (c) =>
-          c.linked &&
-          (c.link_module || "").toLowerCase() === "music" &&
-          (c.link_tab || "").toLowerCase() === "collection"
+          (c.media &&
+            (c.media_module || "").toLowerCase() === "music" &&
+            (c.media_backend === "records" ||
+              (c.link_tab || "").toLowerCase() === "collection")) ||
+          (c.linked &&
+            (c.link_module || "").toLowerCase() === "music" &&
+            (c.link_tab || "").toLowerCase() === "collection")
       ) ?? null,
     [collections]
   );
@@ -552,7 +558,14 @@ export default function HobbiesModule({
     const tiles: HubTile[] = [];
     for (const p of presets) {
       if (hidden.has(p.id)) continue;
-      if (p.id === "generic" || p.id === "custom" || p.id === "linked") continue;
+      if (
+        p.id === "generic" ||
+        p.id === "custom" ||
+        p.id === "linked" ||
+        p.id === "media"
+      ) {
+        continue;
+      }
       tiles.push({
         kind: "preset",
         key: `preset:${p.id}`,
@@ -566,8 +579,10 @@ export default function HobbiesModule({
         c.preset === "custom" ||
         c.preset === "generic" ||
         c.preset === "linked" ||
+        c.preset === "media" ||
         c.is_custom ||
-        c.linked
+        c.linked ||
+        c.media
       ) {
         tiles.push({
           kind: "collection",
@@ -611,14 +626,27 @@ export default function HobbiesModule({
   ]);
 
   function openLinkedCollection(col: HobbyCollection) {
-    const mod = (col.link_module || "").trim();
-    const tab = (col.link_tab || "").trim();
-    if (!mod || !tab) return;
-    if (mod === "music" && tab === "collection" && onOpenMusicCollection) {
-      onOpenMusicCollection();
+    const mod = (col.media_module || col.link_module || "").trim();
+    const tab = (
+      col.link_tab ||
+      (col.media_backend === "records"
+        ? "collection"
+        : col.media_backend === "merch"
+          ? "merch"
+          : col.media_backend === "ownership"
+            ? "physical"
+            : "")
+    ).trim();
+    if (!mod) return;
+    if (mod === "music" && (tab === "collection" || col.media_backend === "records")) {
+      onOpenMusicCollection?.();
       return;
     }
-    onOpenLinkedTarget?.(mod, tab);
+    if (mod === "music" && (tab === "merch" || col.media_backend === "merch")) {
+      onOpenLinkedTarget?.("music", "merch");
+      return;
+    }
+    if (tab) onOpenLinkedTarget?.(mod, tab);
   }
 
   function goHome() {
@@ -964,9 +992,15 @@ export default function HobbiesModule({
                 }
                 if (tile.kind === "collection") {
                   const col = tile.collection;
-                  const isLinked = Boolean(col.linked);
-                  const status = isLinked
-                    ? "Linked"
+                  const isMediaPortal = Boolean(col.media || col.linked);
+                  const status = isMediaPortal
+                    ? col.media
+                      ? col.item_count > 0
+                        ? `${col.item_count} item${
+                            col.item_count === 1 ? "" : "s"
+                          }`
+                        : "Media"
+                      : "Linked"
                     : col.item_count === 0
                       ? "Empty"
                       : `${col.item_count} item${
@@ -985,7 +1019,7 @@ export default function HobbiesModule({
                       })}
                       complete={Boolean(col.is_complete)}
                       onOpen={() =>
-                        isLinked
+                        isMediaPortal
                           ? openLinkedCollection(col)
                           : openCollection(col.id)
                       }
@@ -1043,15 +1077,23 @@ export default function HobbiesModule({
             ) : null}
           </div>
         ) : active ? (
-          active.linked ? (
+          active.media || active.linked ? (
             <p className="muted">
-              This is a linked collection.{" "}
+              {active.media
+                ? "Media collection — opens in its module."
+                : "Linked collection."}{" "}
               <button
                 type="button"
                 className="btn"
                 onClick={() => openLinkedCollection(active)}
               >
-                Open target
+                Open in{" "}
+                {(active.media_module || active.link_module || "module")
+                  .charAt(0)
+                  .toUpperCase() +
+                  (active.media_module || active.link_module || "module").slice(
+                    1
+                  )}
               </button>
             </p>
           ) : (
@@ -1560,10 +1602,14 @@ function HobbyIdentityModal({
   }
 
   const isLinkedIdentity =
-    Boolean(existingCollection?.linked) || target.kind === "music";
-  const deleteBlurb = isLinkedIdentity
-    ? "Remove this linked collection card and its HobbyStack art folder. Linked module data is not deleted."
-    : "Delete this collection, its items, and the HobbyStack art folder.";
+    Boolean(existingCollection?.linked || existingCollection?.media) ||
+    target.kind === "music";
+  const deleteBlurb =
+    existingCollection?.media_backend === "records"
+      ? "Delete this Records media collection, all music collection items, and the HobbyStack art folder."
+      : existingCollection?.media || existingCollection?.linked
+        ? "Remove this media collection card and its HobbyStack art folder. Module inventory may remain."
+        : "Delete this collection, its items, and the HobbyStack art folder.";
   const canDelete = deletableId != null;
 
   return (
@@ -1701,9 +1747,25 @@ function HobbyCollectionEditorModal({
 }) {
   const [catalog, setCatalog] = useState<HobbyFieldCatalogEntry[]>([]);
   const [name, setName] = useState(collection?.name || "");
-  const [modeKind, setModeKind] = useState<"local" | "linked">(() =>
-    collection?.linked ? "linked" : "local"
+  const [modeKind, setModeKind] = useState<"local" | "media">(() =>
+    collection?.media || collection?.linked ? "media" : "local"
   );
+  const [mediaModule, setMediaModule] = useState(
+    () =>
+      collection?.media_module ||
+      collection?.link_module ||
+      "music"
+  );
+  const [viewKind, setViewKind] = useState<"catalog" | "gallery">(() =>
+    (collection?.view_kind === "gallery" ||
+    collection?.link_tab === "merch"
+      ? "gallery"
+      : "catalog")
+  );
+  const [collectionPrivate, setCollectionPrivate] = useState(() =>
+    Boolean(collection?.private)
+  );
+  // Legacy linked targets kept for one release of edit-compat (maps into media).
   const [linkModules, setLinkModules] = useState<HobbyLinkTargetModule[]>([]);
   const [linkTargetsError, setLinkTargetsError] = useState<string | null>(null);
   const [linkTargetsLoading, setLinkTargetsLoading] = useState(false);
@@ -1772,7 +1834,9 @@ function HobbyCollectionEditorModal({
   const [franchiseOptions, setFranchiseOptions] = useState<string[]>([]);
   const [franchiseOpen, setFranchiseOpen] = useState(false);
   const preLimitedSelectedRef = useRef<Set<string> | null>(null);
-  const linkedMode = modeKind === "linked";
+  const mediaMode = modeKind === "media";
+  /** @deprecated alias — mediaMode replaced linked inventories. */
+  const linkedMode = mediaMode;
 
   useEffect(() => {
     let cancelled = false;
@@ -1795,72 +1859,11 @@ function HobbyCollectionEditorModal({
   }, [mode, collection]);
 
   useEffect(() => {
-    if (!linkedMode) return;
-    let cancelled = false;
-    const applyModules = (modsIn: HobbyLinkTargetModule[]) => {
-      const mods = modsIn.filter(
-        (m) => Array.isArray(m.tabs) && m.tabs.length > 0
-      );
-      setLinkModules(mods);
-      setLinkModule((prevMod) => {
-        const nextMod =
-          prevMod && mods.some((m) => m.module === prevMod)
-            ? prevMod
-            : mods[0]?.module || "";
-        const mod = mods.find((m) => m.module === nextMod) || mods[0];
-        setLinkTab((prevTab) => {
-          if (!mod) return "";
-          if (prevTab && mod.tabs.some((t) => t.id === prevTab)) return prevTab;
-          return mod.tabs[0]?.id || "";
-        });
-        return nextMod;
-      });
-    };
-    /** Offline/static fallback if /link-targets is unavailable. */
-    const fallback: HobbyLinkTargetModule[] = [
-      {
-        module: "music",
-        label: "Music",
-        tabs: [
-          { id: "artists", label: "Artists" },
-          { id: "collection", label: "Collection" },
-          { id: "events", label: "Events" },
-          { id: "playlists", label: "Playlists" },
-          { id: "merch", label: "Merch" },
-        ],
-      },
-      { module: "series", label: "Series", tabs: [{ id: "catalog", label: "Catalog" }] },
-      { module: "movies", label: "Movies", tabs: [{ id: "catalog", label: "Catalog" }] },
-      { module: "books", label: "Books", tabs: [{ id: "catalog", label: "Catalog" }] },
-      { module: "games", label: "Games", tabs: [{ id: "catalog", label: "Catalog" }] },
-      {
-        module: "photos",
-        label: "Photos",
-        tabs: [
-          { id: "gallery", label: "Gallery" },
-          { id: "exclusive", label: "Exclusive" },
-        ],
-      },
-    ];
-    setLinkTargetsLoading(true);
+    if (!mediaMode) return;
+    setLinkTargetsLoading(false);
     setLinkTargetsError(null);
-    void fetchHobbyLinkTargets()
-      .then((data) => {
-        if (cancelled) return;
-        applyModules(data.modules || fallback);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        applyModules(fallback);
-        setLinkTargetsError(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLinkTargetsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [linkedMode]);
+    setLinkModules([]);
+  }, [mediaMode]);
 
   useEffect(() => {
     if (!limited) {
@@ -1979,9 +1982,9 @@ function HobbyCollectionEditorModal({
       setError("Name is required");
       return;
     }
-    if (linkedMode) {
-      if (!linkModule || !linkTab) {
-        setError("Select a module tab to link");
+    if (mediaMode) {
+      if (!mediaModule) {
+        setError("Select a media module");
         return;
       }
       setBusy(true);
@@ -1991,9 +1994,10 @@ function HobbyCollectionEditorModal({
         if (mode === "create") {
           saved = await createHobbyCustomCollection({
             name: title,
-            linked: true,
-            link_module: linkModule,
-            link_tab: linkTab,
+            is_media: true,
+            media_module: mediaModule,
+            view_kind: viewKind,
+            private: collectionPrivate,
             cover: coverFile,
             markIcon: iconFile,
             logo: logoFile,
@@ -2177,13 +2181,13 @@ function HobbyCollectionEditorModal({
               </button>
               <button
                 type="button"
-                className={modeKind === "linked" ? "is-active" : undefined}
+                className={modeKind === "media" ? "is-active" : undefined}
                 onClick={() => {
-                  setModeKind("linked");
+                  setModeKind("media");
                   setLimitedOn(false);
                 }}
               >
-                Linked
+                Media
               </button>
             </div>
           ) : null}
@@ -2273,84 +2277,75 @@ function HobbyCollectionEditorModal({
               ) : null}
             </div>
           </div>
-          {linkedMode ? (
+          {mediaMode ? (
             <fieldset className="hobbies-collection-editor__fields hobbies-collection-editor__link-targets">
-              <legend>Link target</legend>
-              {linkTargetsLoading ? (
-                <p className="muted">Loading targets…</p>
-              ) : null}
-              {linkTargetsError ? (
-                <p className="error">{linkTargetsError}</p>
-              ) : null}
-              {!linkTargetsLoading &&
-              !linkTargetsError &&
-              linkModules.length === 0 ? (
-                <p className="muted">No linkable module tabs found.</p>
-              ) : null}
+              <legend>Media module</legend>
               <div className="hobbies-collection-editor__link-list">
-                {linkModules.map((mod) => {
-                  const single = mod.tabs.length === 1;
-                  if (single) {
-                    const tab = mod.tabs[0];
-                    const active =
-                      linkModule === mod.module && linkTab === tab.id;
-                    return (
-                      <label
-                        key={mod.module}
-                        className={`hobbies-collection-editor__link-option${
-                          active ? " is-active" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="hobby-link-target"
-                          checked={active}
-                          onChange={() => {
-                            setLinkModule(mod.module);
-                            setLinkTab(tab.id);
-                          }}
-                        />
-                        <span>{mod.label}</span>
-                      </label>
-                    );
-                  }
-                  return (
-                    <div
-                      key={mod.module}
-                      className="hobbies-collection-editor__link-group"
-                    >
-                      <div className="hobbies-collection-editor__link-group-label">
-                        {mod.label}
-                      </div>
-                      <div className="hobbies-collection-editor__link-group-tabs">
-                        {mod.tabs.map((tab) => {
-                          const active =
-                            linkModule === mod.module && linkTab === tab.id;
-                          return (
-                            <label
-                              key={`${mod.module}:${tab.id}`}
-                              className={`hobbies-collection-editor__link-option${
-                                active ? " is-active" : ""
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="hobby-link-target"
-                                checked={active}
-                                onChange={() => {
-                                  setLinkModule(mod.module);
-                                  setLinkTab(tab.id);
-                                }}
-                              />
-                              <span>{tab.label}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
+                {(
+                  [
+                    ["music", "Music"],
+                    ["series", "Series"],
+                    ["movies", "Movies"],
+                    ["books", "Books"],
+                    ["games", "Games"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <label
+                    key={id}
+                    className={`hobbies-collection-editor__link-option${
+                      mediaModule === id ? " is-active" : ""
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="hobby-media-module"
+                      checked={mediaModule === id}
+                      onChange={() => setMediaModule(id)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
               </div>
+              <legend>View</legend>
+              <div className="hobbies-collection-editor__link-list">
+                <label
+                  className={`hobbies-collection-editor__link-option${
+                    viewKind === "catalog" ? " is-active" : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="hobby-media-view"
+                    checked={viewKind === "catalog"}
+                    onChange={() => setViewKind("catalog")}
+                  />
+                  <span>Catalog</span>
+                </label>
+                <label
+                  className={`hobbies-collection-editor__link-option${
+                    viewKind === "gallery" ? " is-active" : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="hobby-media-view"
+                    checked={viewKind === "gallery"}
+                    onChange={() => setViewKind("gallery")}
+                  />
+                  <span>Gallery</span>
+                </label>
+              </div>
+              <label className="ms-checkbox hobbies-collection-editor__limited-check">
+                <input
+                  type="checkbox"
+                  checked={collectionPrivate}
+                  onChange={(e) => setCollectionPrivate(e.target.checked)}
+                />
+                <span className="ms-checkbox__box" aria-hidden="true" />
+                <span className="ms-checkbox__label">
+                  Private (mystacknsfw only)
+                </span>
+              </label>
             </fieldset>
           ) : null}
           {!linkedMode && limited ? (
@@ -2603,16 +2598,35 @@ function HobbyCollectionEditorModal({
   );
 }
 
+type FranchiseMediaType =
+  | "hobbies"
+  | "music"
+  | "series"
+  | "movies"
+  | "books"
+  | "games";
+
+type FranchiseMediaItem = {
+  id: string;
+  title?: string | null;
+  subtitle?: string | null;
+  year?: string | null;
+  collection_name?: string;
+  cover_url?: string | null;
+};
+
 function HobbyFranchisesView({
   onOpenCollection,
 }: {
   onOpenCollection: (id: number) => void;
 }) {
+  const [mediaType, setMediaType] = useState<FranchiseMediaType>("hobbies");
   const [themes, setThemes] = useState<{ theme: string; item_count: number }[]>(
     []
   );
   const [selectedTheme, setSelectedTheme] = useState<string>("");
   const [items, setItems] = useState<HobbyItem[]>([]);
+  const [mediaItems, setMediaItems] = useState<FranchiseMediaItem[]>([]);
   const [loadingThemes, setLoadingThemes] = useState(true);
   const [loadingItems, setLoadingItems] = useState(false);
   const [sort, setSort] = useState<SortState>({ col: "title", dir: "asc" });
@@ -2622,52 +2636,93 @@ function HobbyFranchisesView({
     let cancelled = false;
     setLoadingThemes(true);
     setError(null);
-    void fetchHobbyThemes()
-      .then((data) => {
-        if (cancelled) return;
-        const list = data.themes || [];
-        setThemes(list);
-        setSelectedTheme((prev) => {
-          if (prev && list.some((t) => t.theme === prev)) return prev;
-          return list[0]?.theme || "";
+    setSelectedTheme("");
+    setItems([]);
+    setMediaItems([]);
+    if (mediaType === "hobbies") {
+      void fetchHobbyThemes()
+        .then((data) => {
+          if (cancelled) return;
+          const list = data.themes || [];
+          setThemes(list);
+          setSelectedTheme(list[0]?.theme || "");
+        })
+        .catch((e) => {
+          if (!cancelled) {
+            setError(e instanceof Error ? e.message : String(e));
+            setThemes([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingThemes(false);
         });
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : String(e));
-          setThemes([]);
-          setSelectedTheme("");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingThemes(false);
-      });
+    } else {
+      void fetchMediaFranchiseSubjects(mediaType)
+        .then((data) => {
+          if (cancelled) return;
+          const list = (data.subjects || []).map((s) => ({
+            theme: s.label,
+            item_count: s.item_count,
+          }));
+          setThemes(list);
+          setSelectedTheme(list[0]?.theme || "");
+        })
+        .catch((e) => {
+          if (!cancelled) {
+            setError(e instanceof Error ? e.message : String(e));
+            setThemes([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingThemes(false);
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mediaType]);
 
   useEffect(() => {
     if (!selectedTheme) {
       setItems([]);
+      setMediaItems([]);
       return;
     }
     let cancelled = false;
     setLoadingItems(true);
-    void fetchHobbyThemeItems(selectedTheme)
-      .then((data) => {
-        if (!cancelled) setItems(data.items || []);
-      })
-      .catch(() => {
-        if (!cancelled) setItems([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingItems(false);
-      });
+    if (mediaType === "hobbies") {
+      void fetchHobbyThemeItems(selectedTheme)
+        .then((data) => {
+          if (!cancelled) {
+            setItems(data.items || []);
+            setMediaItems([]);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setItems([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingItems(false);
+        });
+    } else {
+      void fetchMediaFranchiseItems(mediaType, selectedTheme)
+        .then((data) => {
+          if (!cancelled) {
+            setItems([]);
+            setMediaItems(data.items || []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setMediaItems([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingItems(false);
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, [selectedTheme]);
+  }, [selectedTheme, mediaType]);
 
   const sortedItems = useMemo(() => {
     const list = [...items];
@@ -2709,7 +2764,25 @@ function HobbyFranchisesView({
     <div className="hobbies-collection hobbies-themes">
       <div className="hobbies-themes__toolbar">
         <label className="hobbies-themes__theme-picker">
-          <span className="hobbies-themes__theme-label">Franchise</span>
+          <span className="hobbies-themes__theme-label">Type</span>
+          <select
+            value={mediaType}
+            onChange={(e) =>
+              setMediaType(e.target.value as FranchiseMediaType)
+            }
+          >
+            <option value="hobbies">Hobbies</option>
+            <option value="music">Music</option>
+            <option value="series">Series</option>
+            <option value="movies">Movies</option>
+            <option value="books">Books</option>
+            <option value="games">Games</option>
+          </select>
+        </label>
+        <label className="hobbies-themes__theme-picker">
+          <span className="hobbies-themes__theme-label">
+            {mediaType === "music" ? "Artist" : "Franchise"}
+          </span>
           <select
             value={selectedTheme}
             disabled={loadingThemes || themes.length === 0}
@@ -2727,11 +2800,49 @@ function HobbyFranchisesView({
           </select>
           {selectedTheme ? (
             <span className="hobbies-themes__theme-count">
-              {selectedCount} {selectedCount === 1 ? "item" : "items"}
+              {mediaType === "hobbies"
+                ? selectedCount
+                : mediaItems.length}{" "}
+              {(mediaType === "hobbies" ? selectedCount : mediaItems.length) ===
+              1
+                ? "item"
+                : "items"}
             </span>
           ) : null}
         </label>
       </div>
+      {mediaType !== "hobbies" ? (
+        <div className="hobbies-collection__table-wrap">
+          {loadingItems ? (
+            <p className="muted">Loading…</p>
+          ) : mediaItems.length === 0 ? (
+            <p className="muted">No collection items for this subject.</p>
+          ) : (
+            <table className="hobbies-collection__table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Year</th>
+                  <th>Collection</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mediaItems.map((it) => (
+                  <tr key={it.id}>
+                    <td>{it.title || "—"}</td>
+                    <td>{it.year || "—"}</td>
+                    <td>{it.collection_name || "—"}</td>
+                    <td className="muted">{it.subtitle || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : null}
+      {mediaType !== "hobbies" ? null : (
+        <>
       {error ? <p className="error hobbies-hub__status">{error}</p> : null}
       <div className="hobbies-collection__table-wrap">
         <table className="hobbies-collection__table">
@@ -2807,6 +2918,8 @@ function HobbyFranchisesView({
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 }

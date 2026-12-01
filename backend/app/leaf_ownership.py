@@ -197,6 +197,13 @@ def upsert(
 
     db.commit()
     db.refresh(row)
+    # Bridge: ensure HobbyStack Physical media collection when leaves are owned.
+    try:
+        from app.media_collections import ensure_module_physical_collection
+
+        ensure_module_physical_collection(db, user_id, mod)
+    except Exception:
+        pass
     return {
         "owned": bool(row.lfo_owned),
         "signed": bool(row.lfo_signed),
