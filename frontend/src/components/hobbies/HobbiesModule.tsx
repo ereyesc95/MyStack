@@ -737,7 +737,7 @@ export default function HobbiesModule({
       <ModuleTopBar
         media={
           mediaOptions.find((m) => m.kind === "hobbies") ?? {
-            id: 800,
+            id: 750,
             kind: "hobbies",
             label: "Hobbies",
           }

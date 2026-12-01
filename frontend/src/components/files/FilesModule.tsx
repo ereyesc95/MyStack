@@ -426,7 +426,7 @@ export default function FilesModule({
       <ModuleTopBar
         media={
           mediaOptions.find((m) => m.kind === "files") ?? {
-            id: 750,
+            id: 800,
             kind: "files",
             label: "Files",
           }
