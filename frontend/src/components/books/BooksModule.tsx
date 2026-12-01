@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchBooksCatalog,
   fetchBooksFilterOptions,
-  fetchMediaCollections,
   resolveBooksPath,
   resolveGamesPath,
   resolveMoviesPath,
-  type HobbyCollection,
 } from "../../api";
+import { useMediaCollectionsChrome } from "../../useMediaCollectionsChrome";
 import {
   getCachedUniverses,
   prefetchUniverses,
@@ -89,7 +88,9 @@ import SeriesBrowse, {
   type SeriesCatalogScope,
 } from "../series/SeriesBrowse";
 import SeriesSubseriesPage from "../series/SeriesSubseriesPage";
-import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
+import PhysicalCollectionBrowse, {
+  type PhysicalCollectionBrowseApi,
+} from "../PhysicalCollectionBrowse";
 import BooksFranchisePage from "./BooksFranchisePage";
 import BooksHome from "./BooksHome";
 
@@ -273,9 +274,8 @@ export default function BooksModule({
   const [writer, setWriter] = useState("");
   const [entrySource, setEntrySource] = useState<"home" | "catalog">("catalog");
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
-  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
-    []
-  );
+  const physicalManageRef = useRef<PhysicalCollectionBrowseApi | null>(null);
+  const mediaChrome = useMediaCollectionsChrome("books", userId, syncTick);
 
   useEffect(() => {
     clearMediaTheme(userId);
@@ -284,7 +284,6 @@ export default function BooksModule({
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
-      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -295,13 +294,6 @@ export default function BooksModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
-        });
-      void fetchMediaCollections({ module: "books", onlyWithItems: true })
-        .then((res) => {
-          if (!cancelled) setMediaCollections(res.collections || []);
-        })
-        .catch(() => {
-          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -317,10 +309,9 @@ export default function BooksModule({
     };
   }, [userId, syncTick]);
 
+  // HobbyStack owns Physical media cards; Books only surfaces what exists there.
   const showCollectionsTab =
-    mediaCollections.length > 0 ||
-    (ownership?.counts.owned ?? 0) > 0 ||
-    tab === "collections";
+    mediaChrome.collections.length > 0 || tab === "collections";
 
   const ownedBooks = useMemo(
     () => markLeafCards(films, ownership),
@@ -1215,37 +1206,42 @@ export default function BooksModule({
         }
         mediaOptions={mediaOptions}
         onSelectMedia={onSelectMedia}
-        tabs={[
-          {
-            id: "home",
-            label: "HOME",
-            active: tab === "home",
-            onClick: () => {
-              setTab("home");
-              pushBooksRootRoute();
-            },
-          },
-          {
-            id: "catalog",
-            label: "BOOKS",
-            active: tab === "catalog",
-            onClick: () => {
-              setTab("catalog");
-              pushBooksCatalogRoute();
-              loadCatalog();
-            },
-          },
-          ...(showCollectionsTab
+        tabsReady={mediaChrome.ready}
+        tabs={
+          mediaChrome.ready
             ? [
                 {
-                  id: "collections" as const,
-                  label: "COLLECTIONS",
-                  active: tab === "collections",
-                  onClick: () => setTab("collections"),
+                  id: "home",
+                  label: "HOME",
+                  active: tab === "home",
+                  onClick: () => {
+                    setTab("home");
+                    pushBooksRootRoute();
+                  },
                 },
+                {
+                  id: "catalog",
+                  label: "BOOKS",
+                  active: tab === "catalog",
+                  onClick: () => {
+                    setTab("catalog");
+                    pushBooksCatalogRoute();
+                    loadCatalog();
+                  },
+                },
+                ...(showCollectionsTab
+                  ? [
+                      {
+                        id: "collections" as const,
+                        label: "COLLECTIONS",
+                        active: tab === "collections",
+                        onClick: () => setTab("collections"),
+                      },
+                    ]
+                  : []),
               ]
-            : []),
-        ]}
+            : []
+        }
         menu={
           <>
             {busy ? (
@@ -1330,6 +1326,14 @@ export default function BooksModule({
                   : undefined
               }
               manageCatalogLabel="My books"
+              showManageCollection={tab === "collections"}
+              manageCollectionLabel="Physical"
+              onCollectionImport={() =>
+                physicalManageRef.current?.importExcel()
+              }
+              onCollectionExport={() =>
+                physicalManageRef.current?.exportExcel()
+              }
               menuChrome={
                 portraitMenuChrome ? (
                   <>
@@ -1479,6 +1483,7 @@ export default function BooksModule({
           module="books"
           unitNoun="book"
           showSigned
+          manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const path = item.folder_path;
             if (!path) return;

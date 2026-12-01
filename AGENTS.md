@@ -146,11 +146,12 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 
 ## Media collections (2026-12)
 
+- **Home is HobbyStack** — Records/Merch/Physical cards live there; media modules only mirror those cards in COLLECTIONS (no synthetic tabs from raw inventory alone)
 - HobbyStack **Media** preset (`meta.media`: module, `catalog`|`gallery`, pin_order, backend)
 - Backends: `records` / `merch` (Music), `ownership` (Physical for Movies/Series/Books/Games), `native`
 - Private media collections require **mystacknsfw**
-- Module **COLLECTIONS** tab appears only when a media collection has items (Music: Records/Merch subbar; other modules: Physical)
-- Marking a leaf **Owned** ensures that module’s Physical media card
+- Module **COLLECTIONS** tab appears only when a HobbyStack media card exists for that module (Music: Records/Merch subbar; other modules: Physical)
+- Marking a leaf **Owned** ensures that module’s Physical media card in HobbyStack
 - Excel: Records import/export; Merch export; Physical ownership import/export
 - Franchises (HobbyStack) Type → subject → mixed items with Collection column
 - Code: `backend/app/media_collections.py`, `PhysicalCollectionBrowse.tsx`; APIs under `/api/hobbies/media-*` + `/api/media/ownership*`

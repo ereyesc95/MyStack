@@ -25,6 +25,7 @@ import {
   prefetchBooksDashboard,
 } from "./booksDashboardCache";
 import { prefetchCollectionPresence } from "./collectionPresenceCache";
+import { prefetchAllMediaCollections } from "./mediaCollectionsCache";
 import {
   clearGamesDashboardCache,
   prefetchGamesDashboard,
@@ -381,6 +382,7 @@ export default function App() {
     void prefetchBooksDashboard();
     void prefetchGamesDashboard();
     void prefetchCollectionPresence();
+    void prefetchAllMediaCollections(profile.user_id);
     void prefetchUniverses("movies");
     void prefetchUniverses("series");
     void prefetchUniverses("books");
@@ -2732,12 +2734,23 @@ export default function App() {
               const mod = (module || "").toLowerCase();
               const tabId = (tab || "").trim();
               if (mod === "music") {
-                if (tabId === "collection") pushMusicCollectionRoute();
-                else if (tabId === "playlists") pushPlaylistsGridRoute();
-                else pushMusicRootRoute();
+                if (tabId === "collection" || tabId === "merch") {
+                  pushMusicCollectionRoute();
+                } else if (tabId === "playlists") {
+                  pushPlaylistsGridRoute();
+                } else {
+                  pushMusicRootRoute();
+                }
                 setView({
                   kind: "music",
-                  tab: (tabId as import("./types").MusicTab) || "home",
+                  tab:
+                    tabId === "merch"
+                      ? "merch"
+                      : tabId === "collection"
+                        ? "collection"
+                        : tabId === "playlists"
+                          ? "playlists"
+                          : ((tabId as import("./types").MusicTab) || "home"),
                 });
                 return;
               }

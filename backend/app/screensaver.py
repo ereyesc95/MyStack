@@ -370,15 +370,19 @@ def _media_candidates_for_artist(
     artist_dir: Path,
     *,
     portrait: bool,
+    include_releases: bool = False,
 ) -> list[Path]:
-    """Photo-only ladder: artist [Artwork] first, then release Photo stems.
+    """Photo-only ladder: never Cover - *.
 
-    Order within the returned list: all Photo - Visualizer|Canvas, then
-    Photo - Landscape|Portrait. Never Cover - *.
+    Default (music home): artist-level [Artwork]/Gallery only —
+    Photo - Visualizer|Canvas, else Photo - Landscape|Portrait.
+
+    ``include_releases=True`` (artist page): also scan release Photo stems
+    after artist-level hits.
     """
-    releases = _music_artist_release_dirs(artist_dir)
-    # Artist-level artwork / gallery first (artist Photo - Visualizer).
-    roots = [artist_dir] + list(releases)
+    roots: list[Path] = [artist_dir]
+    if include_releases:
+        roots.extend(_music_artist_release_dirs(artist_dir))
     motion: list[Path] = []
     stills: list[Path] = []
     seen: set[str] = set()
@@ -418,10 +422,13 @@ def _one_media_for_artist(
     *,
     portrait: bool,
     exclude: set[str] | None = None,
+    include_releases: bool = False,
 ) -> Path | None:
     del media_root  # unused; kept for call-site symmetry
     skip = exclude or set()
-    for hit in _media_candidates_for_artist(artist_dir, portrait=portrait):
+    for hit in _media_candidates_for_artist(
+        artist_dir, portrait=portrait, include_releases=include_releases
+    ):
         if hit.as_posix().casefold() in skip:
             continue
         return hit
@@ -451,12 +458,19 @@ def playlist_music_home(
         if not artist_dir:
             return False
         media = _one_media_for_artist(
-            artist_dir, media_root, portrait=portrait, exclude=used_paths
+            artist_dir,
+            media_root,
+            portrait=portrait,
+            exclude=used_paths,
+            include_releases=False,
         )
         if not media:
             return False
         key = media.as_posix().casefold()
         if "exclusive" in key and not nsfw_unlocked:
+            return False
+        # Home must never surface release Cover/Photo paths.
+        if "/audio/" in key or "\\audio\\" in key:
             return False
         used_paths.add(key)
         year = _year_from_media_path(media)
@@ -506,7 +520,9 @@ def playlist_music_artist(
     if not artist_dir:
         return []
     slides: list[dict] = []
-    for hit in _media_candidates_for_artist(artist_dir, portrait=portrait):
+    for hit in _media_candidates_for_artist(
+        artist_dir, portrait=portrait, include_releases=True
+    ):
         if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
             continue
         year = _year_from_media_path(hit)

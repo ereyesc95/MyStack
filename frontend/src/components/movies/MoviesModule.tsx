@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  fetchMediaCollections,
   fetchMoviesCatalog,
   fetchMoviesFilterOptions,
   resolveBooksPath,
   resolveGamesPath,
   resolveMoviesPath,
-  type HobbyCollection,
 } from "../../api";
+import { useMediaCollectionsChrome } from "../../useMediaCollectionsChrome";
 import { filterAdultCards } from "../../adultContent";
 import { getStoredProfile } from "../../auth";
 import {
@@ -91,7 +90,9 @@ import SeriesBrowse, {
   type SeriesCatalogScope,
 } from "../series/SeriesBrowse";
 import SeriesSubseriesPage from "../series/SeriesSubseriesPage";
-import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
+import PhysicalCollectionBrowse, {
+  type PhysicalCollectionBrowseApi,
+} from "../PhysicalCollectionBrowse";
 import MoviesFranchisePage from "./MoviesFranchisePage";
 import MoviesHome from "./MoviesHome";
 
@@ -277,9 +278,8 @@ export default function MoviesModule({
   /** True when a film was opened directly from Home (Best Movies), not via franchise hub. */
   const directFilmFromHomeRef = useRef(false);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
-  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
-    []
-  );
+  const physicalManageRef = useRef<PhysicalCollectionBrowseApi | null>(null);
+  const mediaChrome = useMediaCollectionsChrome("movies", userId, syncTick);
 
   useEffect(() => {
     clearMediaTheme(userId);
@@ -288,7 +288,6 @@ export default function MoviesModule({
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
-      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -299,13 +298,6 @@ export default function MoviesModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
-        });
-      void fetchMediaCollections({ module: "movies", onlyWithItems: true })
-        .then((res) => {
-          if (!cancelled) setMediaCollections(res.collections || []);
-        })
-        .catch(() => {
-          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -321,10 +313,9 @@ export default function MoviesModule({
     };
   }, [userId, syncTick]);
 
+  // HobbyStack owns Physical media cards; Movies only surfaces what exists there.
   const showCollectionsTab =
-    mediaCollections.length > 0 ||
-    (ownership?.counts.owned ?? 0) > 0 ||
-    tab === "collections";
+    mediaChrome.collections.length > 0 || tab === "collections";
 
   const ownedFilms = useMemo(
     () => markLeafCards(films, ownership),
@@ -1327,37 +1318,42 @@ export default function MoviesModule({
         }
         mediaOptions={mediaOptions}
         onSelectMedia={onSelectMedia}
-        tabs={[
-          {
-            id: "home",
-            label: "HOME",
-            active: tab === "home",
-            onClick: () => {
-              setTab("home");
-              pushMoviesRootRoute();
-            },
-          },
-          {
-            id: "catalog",
-            label: "MOVIES",
-            active: tab === "catalog",
-            onClick: () => {
-              setTab("catalog");
-              pushMoviesCatalogRoute();
-              loadCatalog();
-            },
-          },
-          ...(showCollectionsTab
+        tabsReady={mediaChrome.ready}
+        tabs={
+          mediaChrome.ready
             ? [
                 {
-                  id: "collections" as const,
-                  label: "COLLECTIONS",
-                  active: tab === "collections",
-                  onClick: () => setTab("collections"),
+                  id: "home",
+                  label: "HOME",
+                  active: tab === "home",
+                  onClick: () => {
+                    setTab("home");
+                    pushMoviesRootRoute();
+                  },
                 },
+                {
+                  id: "catalog",
+                  label: "MOVIES",
+                  active: tab === "catalog",
+                  onClick: () => {
+                    setTab("catalog");
+                    pushMoviesCatalogRoute();
+                    loadCatalog();
+                  },
+                },
+                ...(showCollectionsTab
+                  ? [
+                      {
+                        id: "collections" as const,
+                        label: "COLLECTIONS",
+                        active: tab === "collections",
+                        onClick: () => setTab("collections"),
+                      },
+                    ]
+                  : []),
               ]
-            : []),
-        ]}
+            : []
+        }
         menu={
           <>
             {busy ? (
@@ -1441,6 +1437,14 @@ export default function MoviesModule({
                   : undefined
               }
               manageCatalogLabel="My movies"
+              showManageCollection={tab === "collections"}
+              manageCollectionLabel="Physical"
+              onCollectionImport={() =>
+                physicalManageRef.current?.importExcel()
+              }
+              onCollectionExport={() =>
+                physicalManageRef.current?.exportExcel()
+              }
               menuChrome={
                 portraitMenuChrome ? (
                   <>
@@ -1585,6 +1589,7 @@ export default function MoviesModule({
         <PhysicalCollectionBrowse
           module="movies"
           unitNoun="film"
+          manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const path = item.folder_path;
             if (!path) return;

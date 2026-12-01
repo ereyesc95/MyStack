@@ -31680,26 +31680,40 @@ button.series-audio-player__source-link:focus-visible {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   display: inline-flex;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: baseline;
   justify-content: center;
-  gap: 0.02rem;
+  gap: 0.35rem;
   line-height: 1.1;
   min-height: 0;
-  padding: 0.28rem 0.15rem;
+  padding: 0.35rem 0.2rem;
   font-size: calc(0.72rem - 1pt);
 }
 .collection-browse__filter-sub {
-  display: block;
-  font-size: 0.55rem;
+  display: inline;
+  font-size: 0.62rem;
   font-weight: 400;
   letter-spacing: 0.02em;
   text-transform: none;
   color: color-mix(in srgb, var(--text) 55%, transparent);
-  max-width: 6.5rem;
+  max-width: 7.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 480px) and (orientation: portrait) {
+  .collection-browse__filterbar button {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.02rem;
+    padding: 0.28rem 0.15rem;
+  }
+  .collection-browse__filter-sub {
+    display: block;
+    font-size: 0.55rem;
+    max-width: 6.5rem;
+  }
 }
 .collection-browse__filterbar button.active .collection-browse__filter-sub {
   color: color-mix(in srgb, var(--accent) 80%, transparent);
@@ -31997,6 +32011,50 @@ button.series-audio-player__source-link:focus-visible {
   border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
   border-radius: 0;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+/* Slide down/up for filter-subbar dropdowns (FilterBarDropdown). */
+.filter-bar-dropdown {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-0.4rem);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 0s linear 180ms;
+}
+.filter-bar-dropdown.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 0s;
+}
+.collection-browse__dropdown.filter-bar-dropdown {
+  transform: translateX(-50%) translateY(-0.4rem);
+}
+.collection-browse__dropdown.filter-bar-dropdown.is-open {
+  transform: translateX(-50%) translateY(0);
+}
+.collection-browse__page-size-menu.filter-bar-dropdown {
+  left: 0;
+  transform: translateY(-0.4rem);
+}
+.collection-browse__page-size-menu.filter-bar-dropdown.is-open {
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .filter-bar-dropdown,
+  .filter-bar-dropdown.is-open,
+  .collection-browse__dropdown.filter-bar-dropdown,
+  .collection-browse__dropdown.filter-bar-dropdown.is-open,
+  .collection-browse__page-size-menu.filter-bar-dropdown,
+  .collection-browse__page-size-menu.filter-bar-dropdown.is-open {
+    transition: none;
+  }
 }
 .collection-browse__dropdown--searchable {
   display: flex;
@@ -35480,62 +35538,6 @@ button.series-audio-player__source-link:focus-visible {
   min-height: 0;
   flex: 1;
 }
-.merch-browse__subbar {
-  display: flex;
-  align-items: stretch;
-  gap: 0;
-  flex-wrap: nowrap;
-  padding: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  position: relative;
-  min-height: 2.25rem;
-}
-.merch-browse__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-  padding: 0 0.5rem;
-}
-.merch-browse__tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 0;
-  flex: 1 1 auto;
-  min-width: 0;
-  justify-content: stretch;
-  align-items: stretch;
-  padding: 0;
-}
-.merch-browse__tab {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 0.45rem 0.5rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  border-bottom: 2px solid transparent;
-  /* Equal-width category tabs across the subbar (like other filter-subbars). */
-  flex: 1 1 0 !important;
-  min-width: 0;
-  text-align: center;
-}
-.merch-browse__tab.is-active {
-  color: var(--text);
-  border-bottom-color: color-mix(in srgb, var(--accent, #8cf) 80%, #fff);
-}
-.merch-browse__tab-count {
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-  font-size: 0.72rem;
-}
 .merch-browse__search {
   /* Keep relative so .filter-subbar-search-icon anchors to the field, not the bar. */
   position: relative;
@@ -35549,16 +35551,6 @@ button.series-audio-player__source-link:focus-visible {
   padding-left: 1.7rem;
 }
 @media (max-width: 720px) {
-  .merch-browse__subbar {
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .merch-browse__tabs {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-x: auto;
-  }
   .merch-browse__search,
   .merch-browse__search.filter-subbar-search-toggle,
   .merch-browse__search.filter-subbar-search-wrap {
@@ -35867,7 +35859,9 @@ button.series-audio-player__source-link:focus-visible {
   overflow: auto;
   padding: 1rem;
 }
-.hobbies-module__body:has(> .hobbies-hub) {
+.hobbies-module__body:has(> .hobbies-hub),
+.hobbies-module__body:has(> .hobbies-media-collection),
+.hobbies-module__body:has(> .hobbies-themes) {
   padding: 0;
 }
 .hobbies-hub {
@@ -35875,6 +35869,55 @@ button.series-audio-player__source-link:focus-visible {
 }
 .hobbies-hub__status {
   margin: 0.75rem 1rem;
+}
+.hobbies-media-collection {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+}
+.hobbies-media-collection .collection-browse,
+.hobbies-media-collection .merch-browse,
+.hobbies-media-collection .physical-collection-browse {
+  flex: 1;
+  min-height: 12rem;
+}
+.hobbies-collection__toolbar--under-filters {
+  margin: 0.65rem 1rem 0.35rem;
+}
+.hobbies-themes__subbar {
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.hobbies-themes {
+  padding: 0;
+}
+.hobbies-themes > .artist-browse-sticky {
+  margin: 0;
+}
+.hobbies-themes__filterbar {
+  width: 100%;
+}
+.hobbies-themes__filterbar .collection-browse__filter-item {
+  flex: 1 1 0;
+}
+.hobbies-themes__filter-count {
+  align-self: center;
+  margin-left: 0.35rem;
+  margin-right: 0.75rem;
+  flex: 0 0 auto;
+}
+.hobbies-themes .hobbies-collection__table-wrap,
+.hobbies-themes > .error,
+.hobbies-themes > .muted {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.hobbies-themes__option-count {
+  margin-left: 0.45rem;
+  font-size: 0.68rem;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
 }
 .hobbies-hub__grid {
   display: grid;
@@ -39045,33 +39088,32 @@ html[data-phone] .global-music-bar__viz-hit {
   }
 }
 
-/* Music — Collections subtabs (Records / Merch / …) */
-.music-collections-subbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  padding: 0.45rem 1rem 0.55rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, #333) 70%, transparent);
-  background: color-mix(in srgb, var(--panel, #121212) 88%, transparent);
+/* Shared: reserve filter-subbar height while chrome caches warm */
+.filter-subbar--pending {
+  min-height: 2.1rem;
+  opacity: 0.55;
+  pointer-events: none;
 }
-.music-collections-subbar__tab {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--text, #eee) 62%, transparent);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 0.35rem 0.15rem;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
+.filter-subbar--pending button:disabled {
+  color: var(--text-muted);
+  opacity: 0.7;
 }
-.music-collections-subbar__tab:hover {
-  color: var(--text, #eee);
+
+/* Music — Collections subtabs (Records / Merch) reuse filter-subbar chrome */
+.music-collections-sticky {
+  /* Sit under ModuleTopBar; Collection/Merch browse stickies stack below. */
+  position: sticky;
+  top: 0;
+  z-index: 11;
 }
-.music-collections-subbar__tab.is-active {
-  color: var(--accent, #c9a227);
-  border-bottom-color: var(--accent, #c9a227);
+.music-module--backdrop .music-collections-sticky .filter-subbar {
+  background: rgba(8, 10, 16, 0.28);
+}
+.music-module--backdrop .music-collections-sticky .filter-subbar button {
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.music-module--backdrop .music-collections-sticky .filter-subbar button.active {
+  color: var(--accent);
+  text-shadow: none;
 }

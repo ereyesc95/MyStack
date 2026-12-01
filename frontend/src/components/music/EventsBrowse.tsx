@@ -5,6 +5,7 @@ import { pushArtistRoute } from "../../musicRoute";
 import type { EventCard, EventsCardLayout } from "../../types";
 import ArtistCardSkeletonGrid from "../ArtistCardSkeletonGrid";
 import BillboardText from "../BillboardText";
+import FilterBarDropdown from "../FilterBarDropdown";
 
 export type EventsActFilter = "all" | "main" | "openers";
 
@@ -582,48 +583,46 @@ export default function EventsBrowse({
                     </span>
                   ) : null}
                 </button>
-                {openDropdown === sf.id ? (
-                  <ul className="collection-browse__dropdown" role="listbox">
-                    <li>
-                      <button
-                        type="button"
-                        className={!selected ? "active" : undefined}
-                        onClick={() => applyFilter(sf.id, "")}
-                      >
-                        All
-                      </button>
-                    </li>
-                    {opts.map((o) => {
-                      const showGroup =
-                        o.group && o.group !== lastGroup
-                          ? ((lastGroup = o.group), true)
-                          : false;
-                      return (
-                        <li key={`${o.group || ""}:${o.value}`}>
-                          {showGroup ? (
-                            <span
-                              className="collection-browse__dropdown-group"
-                              aria-hidden
-                            >
-                              {o.group}
-                            </span>
-                          ) : null}
-                          <button
-                            type="button"
-                            className={
-                              filterValue(sf.id) === o.value
-                                ? "active"
-                                : undefined
-                            }
-                            onClick={() => applyFilter(sf.id, o.value)}
+                <FilterBarDropdown open={openDropdown === sf.id}>
+                  <li>
+                    <button
+                      type="button"
+                      className={!selected ? "active" : undefined}
+                      onClick={() => applyFilter(sf.id, "")}
+                    >
+                      All
+                    </button>
+                  </li>
+                  {opts.map((o) => {
+                    const showGroup =
+                      o.group && o.group !== lastGroup
+                        ? ((lastGroup = o.group), true)
+                        : false;
+                    return (
+                      <li key={`${o.group || ""}:${o.value}`}>
+                        {showGroup ? (
+                          <span
+                            className="collection-browse__dropdown-group"
+                            aria-hidden
                           >
-                            {o.label}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
+                            {o.group}
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className={
+                            filterValue(sf.id) === o.value
+                              ? "active"
+                              : undefined
+                          }
+                          onClick={() => applyFilter(sf.id, o.value)}
+                        >
+                          {o.label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </FilterBarDropdown>
               </div>
             );
           })}

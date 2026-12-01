@@ -1288,6 +1288,14 @@ def upsert_item(db: Session, user_id: int, payload: dict) -> CollectionItem:
     row.col_updated_at = now
     db.commit()
     db.refresh(row)
+    # HobbyStack is home for the Records media card — ensure it exists when
+    # leaf "Add to collection" creates the first inventory row.
+    try:
+        from app.media_collections import ensure_music_media_collections
+
+        ensure_music_media_collections(db, user_id)
+    except Exception:
+        pass
     return row
 
 

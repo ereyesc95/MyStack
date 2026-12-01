@@ -1069,6 +1069,8 @@ def serialize_collection(
             if media_backend == "records"
             else "merch"
             if media_backend == "merch"
+            else "physical"
+            if media_backend == "ownership"
             else None
         ),
         "media": is_media,

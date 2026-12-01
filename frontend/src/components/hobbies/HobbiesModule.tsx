@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import {
@@ -22,7 +23,6 @@ import {
   fetchHobbyCollections,
   fetchHobbyFieldCatalog,
   fetchHobbyFieldOptions,
-  fetchHobbyFolderArt,
   fetchHobbyFranchiseOptions,
   fetchHobbyItems,
   fetchHobbyLinkTargets,
@@ -40,10 +40,12 @@ import {
   type HobbyCollection,
   type HobbyCustomFieldDef,
   type HobbyFieldCatalogEntry,
-  type HobbyFolderArt,
   type HobbyItem,
   type HobbyLinkTargetModule,
   type HobbyPreset,
+  type LeafOwnershipModule,
+  type MerchItem,
+  type PhysicalOwnershipItem,
 } from "../../api";
 import { saveArtistEntryReferrer } from "../../artistEntry";
 import { getStoredProfile } from "../../auth";
@@ -53,7 +55,6 @@ import {
   pushHobbiesFranchisesRoute,
   type HobbiesHubTab,
 } from "../../hobbiesRoute";
-import { prefetchCollectionPresenceDetail } from "../../collectionPresenceCache";
 import { withMediaAccess } from "../../mediaFileUrl";
 import { trackModuleActivity } from "../../moduleActivity";
 import { wrappedSeasonYear } from "../../moduleWrappedCache";
@@ -78,6 +79,7 @@ import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
 import MyStackIcon from "../MyStackIcon";
 import CardOrientationPicker from "../CardOrientationPicker";
+import FilterBarDropdown from "../FilterBarDropdown";
 import ModalPortal from "../ModalPortal";
 import ConfirmDialog from "../ConfirmDialog";
 import ModuleHomeAudioPlayer, {
@@ -89,6 +91,13 @@ import ModuleWrapped, {
 import GalleryViewerModal, {
   type GalleryViewerItem,
 } from "../music/artist/GalleryViewerModal";
+import CollectionBrowse, {
+  type CollectionBrowseApi,
+} from "../music/CollectionBrowse";
+import MerchBrowse, { type MerchBrowseApi } from "../music/MerchBrowse";
+import PhysicalCollectionBrowse, {
+  type PhysicalCollectionBrowseApi,
+} from "../PhysicalCollectionBrowse";
 import {
   IconExternalLink,
   IconPencil,
@@ -195,11 +204,11 @@ async function uploadHobbyArts(
 }
 
 type HobbyCollectionMenu = {
-  onAdd: () => void;
-  onImport: () => void;
-  onExport: () => void;
-  onTemplate: () => void;
-  onDeleteItems: () => void;
+  onAdd?: () => void;
+  onImport?: () => void;
+  onExport?: () => void;
+  onTemplate?: () => void;
+  onDeleteItems?: () => void;
   deleteItemsActive: boolean;
   onDelete: () => void;
   privateChecked: boolean | null;
@@ -268,12 +277,6 @@ type HubIdentityTarget =
       kind: "preset";
       preset: HobbyPreset;
       collection?: HobbyCollection;
-    }
-  | {
-      kind: "music";
-      folderName: string;
-      label: string;
-      total: number;
     };
 
 const THEMES_TABLE_COLS = [
@@ -431,10 +434,6 @@ export default function HobbiesModule({
     []
   );
   const [presets, setPresets] = useState<HobbyPreset[]>([]);
-  const [musicCollectionTotal, setMusicCollectionTotal] = useState(0);
-  const [musicFolderArt, setMusicFolderArt] = useState<HobbyFolderArt | null>(
-    null
-  );
   const [loading, setLoading] = useState(true);
   const [openingPreset, setOpeningPreset] = useState<string | null>(null);
   const [hubError, setHubError] = useState<string | null>(null);
@@ -524,34 +523,7 @@ export default function HobbiesModule({
 
   type HubTile =
     | { kind: "preset"; key: string; label: string; preset: HobbyPreset; collection?: HobbyCollection }
-    | { kind: "collection"; key: string; label: string; collection: HobbyCollection }
-    | {
-        kind: "music";
-        key: string;
-        label: string;
-        coverUrl: string;
-        landscapeUrl: string;
-        bannerUrl: string;
-        portraitUrl: string;
-        markIconUrl: string;
-        logoUrl: string;
-        total: number;
-      };
-
-  const linkedMusicCollection = useMemo(
-    () =>
-      collections.find(
-        (c) =>
-          (c.media &&
-            (c.media_module || "").toLowerCase() === "music" &&
-            (c.media_backend === "records" ||
-              (c.link_tab || "").toLowerCase() === "collection")) ||
-          (c.linked &&
-            (c.link_module || "").toLowerCase() === "music" &&
-            (c.link_tab || "").toLowerCase() === "collection")
-      ) ?? null,
-    [collections]
-  );
+    | { kind: "collection"; key: string; label: string; collection: HobbyCollection };
 
   const hubTiles = useMemo(() => {
     const hidden = new Set(hiddenPrivatePresets);
@@ -575,6 +547,19 @@ export default function HobbiesModule({
       });
     }
     for (const c of collections) {
+      // Legacy linked Music → Records/Merch media cards replace the old
+      // "Music" portal tile; skip duplicate linked music inventories.
+      const isLegacyMusicPortal =
+        Boolean(c.linked) &&
+        !c.media &&
+        (c.link_module || "").toLowerCase() === "music" &&
+        ((c.link_tab || "").toLowerCase() === "collection" ||
+          (c.link_tab || "").toLowerCase() === "merch" ||
+          (c.name || "").trim().toLowerCase() === "music");
+      if (isLegacyMusicPortal) {
+        // Records/Merch media cards replace the old Music portal — drop it.
+        continue;
+      }
       if (
         c.preset === "custom" ||
         c.preset === "generic" ||
@@ -592,38 +577,11 @@ export default function HobbiesModule({
         });
       }
     }
-    if (
-      musicCollectionTotal > 0 &&
-      onOpenMusicCollection &&
-      !linkedMusicCollection
-    ) {
-      tiles.push({
-        kind: "music",
-        key: "music-collection",
-        label: "Music",
-        coverUrl: hobbyRealArtUrl(musicFolderArt?.cover_url) || "",
-        landscapeUrl: hobbyRealArtUrl(musicFolderArt?.landscape_url) || "",
-        bannerUrl: hobbyRealArtUrl(musicFolderArt?.banner_url) || "",
-        portraitUrl: hobbyRealArtUrl(musicFolderArt?.portrait_url) || "",
-        markIconUrl: hobbyRealArtUrl(musicFolderArt?.mark_icon_url) || "",
-        logoUrl: hobbyRealArtUrl(musicFolderArt?.logo_url) || "",
-        total: musicCollectionTotal,
-      });
-    }
     tiles.sort((a, b) =>
       a.label.localeCompare(b.label, undefined, { sensitivity: "base" })
     );
     return tiles;
-  }, [
-    presets,
-    hiddenPrivatePresets,
-    collections,
-    byPreset,
-    musicCollectionTotal,
-    onOpenMusicCollection,
-    linkedMusicCollection,
-    musicFolderArt,
-  ]);
+  }, [presets, hiddenPrivatePresets, collections, byPreset]);
 
   function openLinkedCollection(col: HobbyCollection) {
     const mod = (col.media_module || col.link_module || "").trim();
@@ -697,20 +655,12 @@ export default function HobbiesModule({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    // Wait for hobby tiles + Music presence together so the grid paints once.
-    void Promise.all([
-      fetchHobbyCollections(),
-      fetchHobbyPresets(),
-      prefetchCollectionPresenceDetail(),
-      fetchHobbyFolderArt("Music").catch(() => null),
-    ])
-      .then(([cols, pr, music, musicArt]) => {
+    void Promise.all([fetchHobbyCollections(), fetchHobbyPresets()])
+      .then(([cols, pr]) => {
         if (cancelled) return;
         setCollections(cols.collections || []);
         setHiddenPrivatePresets(cols.hidden_private_presets || []);
         setPresets(pr.presets || []);
-        setMusicCollectionTotal(music.total);
-        setMusicFolderArt(musicArt);
       })
       .catch((e) => {
         if (!cancelled) {
@@ -720,15 +670,8 @@ export default function HobbiesModule({
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    const onChanged = () => {
-      void prefetchCollectionPresenceDetail({ force: true }).then((p) => {
-        if (!cancelled) setMusicCollectionTotal(p.total);
-      });
-    };
-    window.addEventListener("collection-changed", onChanged);
     return () => {
       cancelled = true;
-      window.removeEventListener("collection-changed", onChanged);
     };
   }, [nsfwUnlocked]);
 
@@ -961,35 +904,6 @@ export default function HobbiesModule({
               }`}
             >
               {hubTiles.map((tile) => {
-                if (tile.kind === "music") {
-                  return (
-                    <HobbyHubCard
-                      key={tile.key}
-                      label={tile.label}
-                      status={`${tile.total} item${tile.total === 1 ? "" : "s"}`}
-                      orientation={cardOrientation}
-                      arts={{
-                        cover_url: tile.coverUrl,
-                        landscape_url: tile.landscapeUrl,
-                        banner_url: tile.bannerUrl,
-                        portrait_url: tile.portraitUrl,
-                      }}
-                      brand={hobbyBrandArt({
-                        mark_icon_url: tile.markIconUrl,
-                        logo_url: tile.logoUrl,
-                      })}
-                      onOpen={() => onOpenMusicCollection?.()}
-                      onEdit={() =>
-                        setIdentityTarget({
-                          kind: "music",
-                          folderName: "Music",
-                          label: tile.label,
-                          total: tile.total,
-                        })
-                      }
-                    />
-                  );
-                }
                 if (tile.kind === "collection") {
                   const col = tile.collection;
                   const isMediaPortal = Boolean(col.media || col.linked);
@@ -1018,11 +932,7 @@ export default function HobbiesModule({
                         logo_url: col.logo_url,
                       })}
                       complete={Boolean(col.is_complete)}
-                      onOpen={() =>
-                        isMediaPortal
-                          ? openLinkedCollection(col)
-                          : openCollection(col.id)
-                      }
+                      onOpen={() => openCollection(col.id)}
                       onEdit={() =>
                         setIdentityTarget({
                           kind: "collection",
@@ -1078,24 +988,31 @@ export default function HobbiesModule({
           </div>
         ) : active ? (
           active.media || active.linked ? (
-            <p className="muted">
-              {active.media
-                ? "Media collection — opens in its module."
-                : "Linked collection."}{" "}
-              <button
-                type="button"
-                className="btn"
-                onClick={() => openLinkedCollection(active)}
-              >
-                Open in{" "}
-                {(active.media_module || active.link_module || "module")
-                  .charAt(0)
-                  .toUpperCase() +
-                  (active.media_module || active.link_module || "module").slice(
-                    1
-                  )}
-              </button>
-            </p>
+            <HobbyMediaCollectionView
+              collection={active}
+              isAdmin={isAdmin}
+              nsfwUnlocked={nsfwUnlocked}
+              onRegisterMenu={setCollectionMenu}
+              onOpenArtist={onOpenArtist}
+              onOpenMusicRelease={onOpenMusicRelease}
+              onOpenShow={(item) => {
+                if (item.band_id) onOpenArtist?.(item.band_id);
+              }}
+              onOpenPhysicalItem={() => openLinkedCollection(active)}
+              onEdit={() =>
+                setIdentityTarget({ kind: "collection", collection: active })
+              }
+              onDeleted={() => {
+                const deletedId = activeId;
+                void reloadCollections().then(() => {
+                  if (deletedId != null && pinnedId === deletedId) {
+                    setPinnedId(undefined);
+                  }
+                  goHome();
+                });
+              }}
+              onChanged={() => void reloadCollections()}
+            />
           ) : (
           <HobbyCollectionView
             collection={active}
@@ -1155,21 +1072,15 @@ export default function HobbiesModule({
           onSaved={async () => {
             setIdentityTarget(null);
             await reloadCollections();
-            const art = await fetchHobbyFolderArt("Music").catch(() => null);
-            setMusicFolderArt(art);
           }}
           onDeleted={async () => {
             const target = identityTarget;
             const deletedId =
               target.kind === "collection"
                 ? target.collection.id
-                : target.kind === "preset"
-                  ? target.collection?.id
-                  : undefined;
+                : target.collection?.id;
             setIdentityTarget(null);
             await reloadCollections();
-            const art = await fetchHobbyFolderArt("Music").catch(() => null);
-            setMusicFolderArt(art);
             if (deletedId != null && pinnedId === deletedId) {
               setPinnedId(undefined);
             }
@@ -1431,18 +1342,14 @@ function HobbyIdentityModal({
   const existingCollection =
     target.kind === "collection"
       ? target.collection
-      : target.kind === "preset"
-        ? target.collection ?? null
-        : null;
-  const [deletableId, setDeletableId] = useState<number | null>(
+      : target.collection ?? null;
+  const [deletableId] = useState<number | null>(
     existingCollection?.id ?? null
   );
   const initialName =
     target.kind === "collection"
       ? target.collection.name
-      : target.kind === "preset"
-        ? target.collection?.name || target.preset.label
-        : target.label;
+      : target.collection?.name || target.preset.label;
   const seedArts = ((): HobbyArtUrls & {
     mark?: string | null;
     logo?: string | null;
@@ -1490,58 +1397,10 @@ function HobbyIdentityModal({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (target.kind !== "music") return;
-    let cancelled = false;
-    void Promise.all([
-      fetchHobbyFolderArt(target.folderName).catch(() => null),
-      fetchHobbyCollections().catch(() => null),
-    ]).then(([art, cols]) => {
-      if (cancelled) return;
-      if (art) {
-        setPreviews({
-          cover: hobbyRealArtUrl(art.cover_url),
-          icon: hobbyRealArtUrl(art.mark_icon_url),
-          logo: hobbyRealArtUrl(art.logo_url),
-          landscape: hobbyRealArtUrl(art.landscape_url),
-          banner: hobbyRealArtUrl(art.banner_url),
-          portrait: hobbyRealArtUrl(art.portrait_url),
-        });
-      }
-      const hit = cols?.collections.find(
-        (c) =>
-          c.linked &&
-          (c.link_module || "").toLowerCase() === "music" &&
-          (c.link_tab || "").toLowerCase() === "collection"
-      );
-      setDeletableId(hit?.id ?? null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [target]);
-
   async function resolveCollectionId(): Promise<number> {
     if (target.kind === "collection") return target.collection.id;
-    if (target.kind === "preset") {
-      if (target.collection) return target.collection.id;
-      const created = await ensureHobbyCollection(target.preset.id);
-      return created.id;
-    }
-    const cols = await fetchHobbyCollections();
-    const hit = cols.collections.find(
-      (c) =>
-        c.linked &&
-        (c.link_module || "").toLowerCase() === "music" &&
-        (c.link_tab || "").toLowerCase() === "collection"
-    );
-    if (hit) return hit.id;
-    const created = await createHobbyCustomCollection({
-      name: name.trim() || "Music",
-      linked: true,
-      link_module: "music",
-      link_tab: "collection",
-    });
+    if (target.collection) return target.collection.id;
+    const created = await ensureHobbyCollection(target.preset.id);
     return created.id;
   }
 
@@ -1556,11 +1415,7 @@ function HobbyIdentityModal({
     try {
       const id = await resolveCollectionId();
       const current =
-        target.kind === "collection"
-          ? target.collection
-          : target.kind === "preset"
-            ? target.collection
-            : null;
+        target.kind === "collection" ? target.collection : target.collection;
       if (!current || title !== current.name) {
         await updateHobbyCollection(id, { name: title });
       }
@@ -1569,7 +1424,7 @@ function HobbyIdentityModal({
         icon: iconFile,
         logo: logoFile,
         landscape:
-          existingCollection?.linked || target.kind === "music"
+          existingCollection?.linked || existingCollection?.media
             ? null
             : landscapeFile,
         banner: bannerFile,
@@ -1601,9 +1456,9 @@ function HobbyIdentityModal({
     }
   }
 
-  const isLinkedIdentity =
-    Boolean(existingCollection?.linked || existingCollection?.media) ||
-    target.kind === "music";
+  const isLinkedIdentity = Boolean(
+    existingCollection?.linked || existingCollection?.media
+  );
   const deleteBlurb =
     existingCollection?.media_backend === "records"
       ? "Delete this Records media collection, all music collection items, and the HobbyStack art folder."
@@ -2611,15 +2466,351 @@ type FranchiseMediaItem = {
   title?: string | null;
   subtitle?: string | null;
   year?: string | null;
+  collection_id?: number;
   collection_name?: string;
   cover_url?: string | null;
 };
+
+function mediaBackendOf(col: HobbyCollection): string {
+  const back = (col.media_backend || "").toLowerCase();
+  if (back) return back;
+  const tab = (col.link_tab || "").toLowerCase();
+  if (tab === "collection") return "records";
+  if (tab === "merch") return "merch";
+  if (tab === "physical" || tab === "collections") return "ownership";
+  const mod = (col.media_module || col.link_module || "").toLowerCase();
+  const kind = (col.view_kind || "").toLowerCase();
+  if (mod === "music" && kind === "gallery") return "merch";
+  if (mod === "music" && (kind === "catalog" || col.media)) return "records";
+  if (
+    ["movies", "series", "books", "games"].includes(mod) &&
+    (kind === "catalog" || col.media)
+  ) {
+    return "ownership";
+  }
+  return "";
+}
+
+function HobbyMediaCollectionView({
+  collection,
+  isAdmin,
+  nsfwUnlocked,
+  onRegisterMenu,
+  onOpenArtist,
+  onOpenMusicRelease,
+  onOpenShow,
+  onOpenPhysicalItem,
+  onEdit,
+  onDeleted,
+  onChanged,
+}: {
+  collection: HobbyCollection;
+  isAdmin: boolean;
+  nsfwUnlocked: boolean;
+  onRegisterMenu: (menu: HobbyCollectionMenu | null) => void;
+  onOpenArtist?: (bandId: number) => void;
+  onOpenMusicRelease?: (bandId: number, releaseId: string) => void;
+  onOpenShow?: (item: MerchItem) => void;
+  onOpenPhysicalItem?: (item: PhysicalOwnershipItem) => void;
+  onEdit: () => void;
+  onDeleted: () => void;
+  onChanged: () => void;
+}) {
+  const backend = mediaBackendOf(collection);
+  const mod = (
+    collection.media_module ||
+    collection.link_module ||
+    ""
+  ).toLowerCase();
+  const ownershipMod = (
+    ["movies", "series", "books", "games"].includes(mod) ? mod : null
+  ) as LeafOwnershipModule | null;
+  const coverSrc = hobbyRealArtUrl(collection.cover_url);
+  const titleBrand = hobbyBrandArt({
+    mark_icon_url: collection.mark_icon_url,
+    logo_url: collection.logo_url,
+  });
+  const coverRef = useRef<HTMLInputElement>(null);
+  const recordsApiRef = useRef<CollectionBrowseApi | null>(null);
+  const merchApiRef = useRef<MerchBrowseApi | null>(null);
+  const physicalApiRef = useRef<PhysicalCollectionBrowseApi | null>(null);
+  const [itemCount, setItemCount] = useState(collection.item_count ?? 0);
+  const [clearMode, setClearMode] = useState(false);
+  const [privateBusy, setPrivateBusy] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const showPrivateToggle = isAdmin && nsfwUnlocked;
+
+  useEffect(() => {
+    setItemCount(collection.item_count ?? 0);
+  }, [collection.id, collection.item_count]);
+
+  const runDeleteCollection = useCallback(() => {
+    setDeleteConfirmOpen(true);
+  }, []);
+
+  const confirmDeleteCollection = useCallback(() => {
+    setDeleteBusy(true);
+    void deleteHobbyCollection(collection.id)
+      .then(() => {
+        onChanged();
+        onDeleted();
+      })
+      .catch((err) => {
+        window.alert(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        setDeleteBusy(false);
+        setDeleteConfirmOpen(false);
+      });
+  }, [collection.id, onChanged, onDeleted]);
+
+  const runPrivateChange = useCallback(
+    (next: boolean) => {
+      setPrivateBusy(true);
+      void updateHobbyCollection(collection.id, { private: next })
+        .then(() => onChanged())
+        .catch((err) => {
+          window.alert(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => setPrivateBusy(false));
+    },
+    [collection.id, onChanged]
+  );
+
+  useEffect(() => {
+    onRegisterMenu({
+      onAdd:
+        backend === "records"
+          ? () => recordsApiRef.current?.openManual()
+          : undefined,
+      onImport:
+        backend === "records"
+          ? () => recordsApiRef.current?.importExcel()
+          : backend === "ownership"
+            ? () => physicalApiRef.current?.importExcel()
+            : undefined,
+      onExport: () => {
+        if (backend === "records") recordsApiRef.current?.exportExcel();
+        else if (backend === "merch") merchApiRef.current?.exportExcel();
+        else if (backend === "ownership") physicalApiRef.current?.exportExcel();
+      },
+      onDeleteItems:
+        backend === "records"
+          ? () => {
+              if (clearMode) recordsApiRef.current?.cancelClearMode();
+              else recordsApiRef.current?.startClearMode();
+            }
+          : undefined,
+      deleteItemsActive: clearMode,
+      onDelete: runDeleteCollection,
+      privateChecked: showPrivateToggle ? Boolean(collection.private) : null,
+      privateBusy,
+      onPrivateChange: runPrivateChange,
+    });
+    return () => onRegisterMenu(null);
+  }, [
+    onRegisterMenu,
+    backend,
+    clearMode,
+    runDeleteCollection,
+    runPrivateChange,
+    showPrivateToggle,
+    collection.private,
+    privateBusy,
+  ]);
+
+  const mediaIdentity = (
+    <div className="hobbies-collection__toolbar hobbies-collection__toolbar--under-filters">
+      <div className="hobbies-collection__identity">
+        <button
+          type="button"
+          className="hobbies-collection__icon-btn"
+          title="Change cover"
+          onClick={() => coverRef.current?.click()}
+        >
+          {coverSrc ? (
+            <img
+              src={withMediaAccess(coverSrc)}
+              alt=""
+              className="hobbies-collection__icon"
+            />
+          ) : (
+            <span
+              className="hobbies-collection__icon hobbies-collection__icon--empty"
+              aria-hidden
+            />
+          )}
+          <span className="hobbies-collection__icon-edit" aria-hidden>
+            <IconPencil />
+          </span>
+        </button>
+        <input
+          ref={coverRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            void uploadHobbyCollectionArt(collection.id, file, "cover").then(
+              () => onChanged()
+            );
+            e.target.value = "";
+          }}
+        />
+        <div className="hobbies-collection__title-block">
+          <div className="hobbies-collection__title-row">
+            <h2 className="hobbies-collection__title">
+              {titleBrand.mark ? (
+                <img
+                  src={withMediaAccess(titleBrand.mark)}
+                  alt=""
+                  className="hobbies-collection__title-mark"
+                />
+              ) : null}
+              {titleBrand.logo ? (
+                <img
+                  src={withMediaAccess(titleBrand.logo)}
+                  alt={collection.name}
+                  className="hobbies-collection__title-logo"
+                />
+              ) : (
+                <span className="hobbies-collection__title-text">
+                  {collection.name}
+                </span>
+              )}
+              {collection.private ? (
+                <span className="hobbies-collection__private-badge">
+                  Private
+                </span>
+              ) : null}
+            </h2>
+            <div
+              className="hobbies-collection__title-art"
+              aria-label="Edit collection"
+            >
+              <button
+                type="button"
+                className="hobbies-collection__title-art-btn"
+                title="Edit collection"
+                aria-label="Edit collection"
+                onClick={(e) => {
+                  onEdit();
+                  (e.currentTarget as HTMLButtonElement).blur();
+                }}
+              >
+                <IconPencil />
+              </button>
+            </div>
+          </div>
+          <div className="hobbies-collection__info-strip">
+            <span>
+              {itemCount} {itemCount === 1 ? "item" : "items"}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="hobbies-collection hobbies-media-collection">
+      {backend === "records" ? (
+        <CollectionBrowse
+          key={`records-${collection.id}`}
+          isAdmin={isAdmin}
+          manageApiRef={recordsApiRef}
+          belowFilters={mediaIdentity}
+          onOpenArtist={(id) => onOpenArtist?.(id)}
+          onOpenRelease={(bandId, releaseId) =>
+            onOpenMusicRelease?.(bandId, releaseId)
+          }
+          onInventoryChange={(hasItems, total) => {
+            if (typeof total === "number") setItemCount(total);
+            else if (!hasItems) setItemCount(0);
+          }}
+          onClearModeChange={setClearMode}
+        />
+      ) : null}
+
+      {backend === "merch" ? (
+        <MerchBrowse
+          key={`merch-${collection.id}`}
+          isAdmin={isAdmin}
+          manageApiRef={merchApiRef}
+          belowFilters={mediaIdentity}
+          onOpenArtist={(id) => onOpenArtist?.(id)}
+          onOpenShow={onOpenShow}
+          onInventoryChange={setItemCount}
+        />
+      ) : null}
+
+      {backend === "ownership" && ownershipMod ? (
+        <PhysicalCollectionBrowse
+          key={`physical-${collection.id}-${ownershipMod}`}
+          module={ownershipMod}
+          manageApiRef={physicalApiRef}
+          belowFilters={mediaIdentity}
+          unitNoun={
+            ownershipMod === "movies"
+              ? "film"
+              : ownershipMod === "series"
+                ? "show"
+                : ownershipMod === "books"
+                  ? "book"
+                  : "game"
+          }
+          onOpenItem={(item) => onOpenPhysicalItem?.(item)}
+          onInventoryChange={setItemCount}
+        />
+      ) : null}
+
+      {!backend ||
+      (backend === "ownership" && !ownershipMod) ||
+      (backend !== "records" &&
+        backend !== "merch" &&
+        backend !== "ownership") ? (
+        <p className="muted">This media collection has no browseable inventory yet.</p>
+      ) : null}
+
+      {deleteConfirmOpen ? (
+        <ConfirmDialog
+          title="Delete collection?"
+          message={
+            backend === "records"
+              ? "Delete this Records media collection, all music collection items, and the HobbyStack art folder."
+              : "Remove this media collection card and its HobbyStack art folder. Module inventory may remain."
+          }
+          confirmLabel={deleteBusy ? "Deleting…" : "Delete"}
+          destructive
+          busy={deleteBusy}
+          onClose={() => {
+            if (!deleteBusy) setDeleteConfirmOpen(false);
+          }}
+          onConfirm={() => void confirmDeleteCollection()}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const FRANCHISE_MEDIA_MODULES: Exclude<FranchiseMediaType, "hobbies">[] = [
+  "music",
+  "series",
+  "movies",
+  "books",
+  "games",
+];
 
 function HobbyFranchisesView({
   onOpenCollection,
 }: {
   onOpenCollection: (id: number) => void;
 }) {
+  const [mediaOptions, setMediaOptions] = useState<FranchiseMediaType[]>([
+    "hobbies",
+  ]);
   const [mediaType, setMediaType] = useState<FranchiseMediaType>("hobbies");
   const [themes, setThemes] = useState<{ theme: string; item_count: number }[]>(
     []
@@ -2631,6 +2822,51 @@ function HobbyFranchisesView({
   const [loadingItems, setLoadingItems] = useState(false);
   const [sort, setSort] = useState<SortState>({ col: "title", dir: "asc" });
   const [error, setError] = useState<string | null>(null);
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [openFilter, setOpenFilter] = useState<"media" | "subject" | null>(
+    null
+  );
+  const [hoverPreview, setHoverPreview] = useState<{
+    url: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!openFilter) return;
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest(".collection-browse__filter-item")) return;
+      setOpenFilter(null);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [openFilter]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      FRANCHISE_MEDIA_MODULES.map((mod) =>
+        fetchMediaFranchiseSubjects(mod)
+          .then((data) => ({
+            mod,
+            n: (data.subjects || []).length,
+          }))
+          .catch(() => ({ mod, n: 0 }))
+      )
+    ).then((rows) => {
+      if (cancelled) return;
+      const available: FranchiseMediaType[] = [
+        "hobbies",
+        ...rows.filter((r) => r.n > 0).map((r) => r.mod),
+      ];
+      setMediaOptions(available);
+      setMediaType((prev) => (available.includes(prev) ? prev : "hobbies"));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -2744,6 +2980,49 @@ function HobbyFranchisesView({
     return list;
   }, [items, sort]);
 
+  const sortedMediaItems = useMemo(() => {
+    const list = [...mediaItems];
+    const mul = sort.dir === "asc" ? 1 : -1;
+    list.sort((a, b) => {
+      const col = sort.col;
+      const va =
+        col === "image"
+          ? a.cover_url
+            ? 1
+            : 0
+          : col === "year"
+            ? Number(a.year) || -Infinity
+            : col === "collection"
+              ? a.collection_name || ""
+              : col === "detail"
+                ? a.subtitle || ""
+                : a.title || "";
+      const vb =
+        col === "image"
+          ? b.cover_url
+            ? 1
+            : 0
+          : col === "year"
+            ? Number(b.year) || -Infinity
+            : col === "collection"
+              ? b.collection_name || ""
+              : col === "detail"
+                ? b.subtitle || ""
+                : b.title || "";
+      if (typeof va === "number" && typeof vb === "number") {
+        if (va === vb) return 0;
+        return va < vb ? -mul : mul;
+      }
+      return (
+        String(va).localeCompare(String(vb), undefined, {
+          sensitivity: "base",
+          numeric: true,
+        }) * mul
+      );
+    });
+    return list;
+  }, [mediaItems, sort]);
+
   function toggleSort(col: string) {
     setSort((prev) =>
       prev.col === col
@@ -2757,169 +3036,362 @@ function HobbyFranchisesView({
     return sort.dir === "asc" ? " ▲" : " ▼";
   }
 
+  function showThumbPreview(
+    e: ReactMouseEvent<HTMLElement>,
+    url: string
+  ) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const previewW = 260;
+    const x =
+      rect.right + 12 + previewW > window.innerWidth
+        ? Math.max(8, rect.left - previewW - 12)
+        : rect.right + 12;
+    setHoverPreview({
+      url: withMediaAccess(url),
+      x,
+      y: Math.max(8, rect.top),
+    });
+  }
+
   const selectedCount =
     themes.find((t) => t.theme === selectedTheme)?.item_count ?? 0;
+  const subjectLabel = mediaType === "music" ? "Artist" : "Franchise";
+  const mediaLabel = (id: FranchiseMediaType) =>
+    id === "hobbies"
+      ? "Hobbies"
+      : id.charAt(0).toUpperCase() + id.slice(1);
+  const itemCount =
+    mediaType === "hobbies" ? selectedCount : mediaItems.length;
+  const subjectSub =
+    loadingThemes && !selectedTheme
+      ? "Loading…"
+      : selectedTheme ||
+        (themes.length === 0 ? `No ${subjectLabel.toLowerCase()}s` : "Select");
 
   return (
     <div className="hobbies-collection hobbies-themes">
-      <div className="hobbies-themes__toolbar">
-        <label className="hobbies-themes__theme-picker">
-          <span className="hobbies-themes__theme-label">Type</span>
-          <select
-            value={mediaType}
-            onChange={(e) =>
-              setMediaType(e.target.value as FranchiseMediaType)
-            }
-          >
-            <option value="hobbies">Hobbies</option>
-            <option value="music">Music</option>
-            <option value="series">Series</option>
-            <option value="movies">Movies</option>
-            <option value="books">Books</option>
-            <option value="games">Games</option>
-          </select>
-        </label>
-        <label className="hobbies-themes__theme-picker">
-          <span className="hobbies-themes__theme-label">
-            {mediaType === "music" ? "Artist" : "Franchise"}
-          </span>
-          <select
-            value={selectedTheme}
-            disabled={loadingThemes || themes.length === 0}
-            onChange={(e) => setSelectedTheme(e.target.value)}
-          >
-            {themes.length === 0 ? (
-              <option value="">No franchises yet</option>
-            ) : (
-              themes.map((t) => (
-                <option key={t.theme} value={t.theme}>
-                  {t.theme}
-                </option>
-              ))
-            )}
-          </select>
+      <div className="artist-browse-sticky">
+        <div
+          className="sub-nav sub-nav--spread sub-nav--compact collection-browse__filterbar hobbies-themes__filterbar"
+          aria-label="Franchise filters"
+        >
+          <div className="sub-nav-item-wrap collection-browse__filter-item">
+            <button
+              type="button"
+              className={openFilter === "media" ? "active" : undefined}
+              aria-haspopup="listbox"
+              aria-expanded={openFilter === "media"}
+              onClick={() =>
+                setOpenFilter((cur) => (cur === "media" ? null : "media"))
+              }
+            >
+              <span>Media</span>
+              <span className="collection-browse__filter-sub">
+                {mediaLabel(mediaType)}
+              </span>
+            </button>
+            <FilterBarDropdown open={openFilter === "media"}>
+              {mediaOptions.map((id) => (
+                <li key={id}>
+                  <button
+                    type="button"
+                    className={mediaType === id ? "active" : undefined}
+                    onClick={() => {
+                      setMediaType(id);
+                      setOpenFilter(null);
+                    }}
+                  >
+                    {mediaLabel(id)}
+                  </button>
+                </li>
+              ))}
+            </FilterBarDropdown>
+          </div>
+          <div className="sub-nav-item-wrap collection-browse__filter-item">
+            <button
+              type="button"
+              className={
+                openFilter === "subject" || selectedTheme ? "active" : undefined
+              }
+              aria-haspopup="listbox"
+              aria-expanded={openFilter === "subject"}
+              disabled={loadingThemes || themes.length === 0}
+              onClick={() =>
+                setOpenFilter((cur) => (cur === "subject" ? null : "subject"))
+              }
+            >
+              <span>{subjectLabel}</span>
+              <span className="collection-browse__filter-sub">{subjectSub}</span>
+            </button>
+            <FilterBarDropdown open={openFilter === "subject"}>
+              {themes.map((t) => (
+                <li key={t.theme}>
+                  <button
+                    type="button"
+                    className={
+                      selectedTheme === t.theme ? "active" : undefined
+                    }
+                    onClick={() => {
+                      setSelectedTheme(t.theme);
+                      setOpenFilter(null);
+                    }}
+                  >
+                    {t.theme}
+                    {mediaType === "hobbies" ? (
+                      <span className="hobbies-themes__option-count">
+                        {t.item_count}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </FilterBarDropdown>
+          </div>
           {selectedTheme ? (
-            <span className="hobbies-themes__theme-count">
-              {mediaType === "hobbies"
-                ? selectedCount
-                : mediaItems.length}{" "}
-              {(mediaType === "hobbies" ? selectedCount : mediaItems.length) ===
-              1
-                ? "item"
-                : "items"}
+            <span className="hobbies-themes__theme-count hobbies-themes__filter-count">
+              {itemCount} {itemCount === 1 ? "item" : "items"}
             </span>
           ) : null}
-        </label>
+        </div>
       </div>
+
+      {error ? <p className="error hobbies-hub__status">{error}</p> : null}
+
       {mediaType !== "hobbies" ? (
         <div className="hobbies-collection__table-wrap">
-          {loadingItems ? (
-            <p className="muted">Loading…</p>
-          ) : mediaItems.length === 0 ? (
-            <p className="muted">No collection items for this subject.</p>
-          ) : (
-            <table className="hobbies-collection__table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Year</th>
-                  <th>Collection</th>
-                  <th>Detail</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mediaItems.map((it) => (
-                  <tr key={it.id}>
-                    <td>{it.title || "—"}</td>
-                    <td>{it.year || "—"}</td>
-                    <td>{it.collection_name || "—"}</td>
-                    <td className="muted">{it.subtitle || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      ) : null}
-      {mediaType !== "hobbies" ? null : (
-        <>
-      {error ? <p className="error hobbies-hub__status">{error}</p> : null}
-      <div className="hobbies-collection__table-wrap">
-        <table className="hobbies-collection__table">
-          <thead>
-            <tr>
-              <th>
-                <button
-                  type="button"
-                  className="hobbies-collection__sort-btn"
-                  onClick={() => toggleSort("image")}
-                >
-                  Image{sortMark("image")}
-                </button>
-              </th>
-              {THEMES_TABLE_COLS.map((col) => (
-                <th key={col}>
+          <table className="hobbies-collection__table">
+            <thead>
+              <tr>
+                <th>
                   <button
                     type="button"
                     className="hobbies-collection__sort-btn"
-                    onClick={() => toggleSort(col)}
+                    onClick={() => toggleSort("image")}
                   >
-                    {FIELD_LABELS[col] || col}
-                    {sortMark(col)}
+                    Image{sortMark("image")}
                   </button>
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {loadingThemes || loadingItems ? (
-              <tr>
-                <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
-                  Loading…
-                </td>
+                <th>
+                  <button
+                    type="button"
+                    className="hobbies-collection__sort-btn"
+                    onClick={() => toggleSort("title")}
+                  >
+                    Title{sortMark("title")}
+                  </button>
+                </th>
+                <th>
+                  <button
+                    type="button"
+                    className="hobbies-collection__sort-btn"
+                    onClick={() => toggleSort("year")}
+                  >
+                    Year{sortMark("year")}
+                  </button>
+                </th>
+                <th>
+                  <button
+                    type="button"
+                    className="hobbies-collection__sort-btn"
+                    onClick={() => toggleSort("collection")}
+                  >
+                    Collection{sortMark("collection")}
+                  </button>
+                </th>
+                <th>
+                  <button
+                    type="button"
+                    className="hobbies-collection__sort-btn"
+                    onClick={() => toggleSort("detail")}
+                  >
+                    Detail{sortMark("detail")}
+                  </button>
+                </th>
               </tr>
-            ) : !selectedTheme ? (
-              <tr>
-                <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
-                  No items yet.
-                </td>
-              </tr>
-            ) : sortedItems.length === 0 ? (
-              <tr>
-                <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
-                  No items for this franchise.
-                </td>
-              </tr>
-            ) : (
-              sortedItems.map((it) => (
-                <tr
-                  key={`${it.collection_id}-${it.id}`}
-                  className="hobbies-collection__row"
-                >
-                  <td>
-                    {it.image ? (
-                      <img
-                        src={withMediaAccess(String(it.image))}
-                        alt=""
-                        className="hobbies-collection__thumb"
-                      />
-                    ) : (
-                      "—"
-                    )}
+            </thead>
+            <tbody>
+              {loadingThemes || loadingItems ? (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    Loading…
                   </td>
-                  {THEMES_TABLE_COLS.map((col) => (
-                    <td key={col}>
-                      {renderThemesCell(it, col, onOpenCollection)}
-                    </td>
-                  ))}
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-        </>
+              ) : !selectedTheme ? (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    No items yet.
+                  </td>
+                </tr>
+              ) : sortedMediaItems.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    No collection items for this subject.
+                  </td>
+                </tr>
+              ) : (
+                sortedMediaItems.map((it) => {
+                  const img = it.cover_url || null;
+                  return (
+                    <tr key={it.id} className="hobbies-collection__row">
+                      <td>
+                        {img ? (
+                          <button
+                            type="button"
+                            className="hobbies-collection__thumb-btn"
+                            onMouseEnter={(e) => showThumbPreview(e, img)}
+                            onMouseLeave={() => setHoverPreview(null)}
+                            onClick={() => {
+                              setHoverPreview(null);
+                              setViewerUrl(withMediaAccess(img));
+                            }}
+                            aria-label={`View ${it.title || "image"}`}
+                          >
+                            <img
+                              src={withMediaAccess(img)}
+                              alt=""
+                              className="hobbies-collection__thumb"
+                            />
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td>{it.title || "—"}</td>
+                      <td>{it.year || "—"}</td>
+                      <td>
+                        {it.collection_id != null ? (
+                          <button
+                            type="button"
+                            className="hobbies-themes__collection-link"
+                            onClick={() =>
+                              onOpenCollection(Number(it.collection_id))
+                            }
+                          >
+                            {it.collection_name || "Collection"}
+                          </button>
+                        ) : (
+                          it.collection_name || "—"
+                        )}
+                      </td>
+                      <td className="muted">{it.subtitle || "—"}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="hobbies-collection__table-wrap">
+          <table className="hobbies-collection__table">
+            <thead>
+              <tr>
+                <th>
+                  <button
+                    type="button"
+                    className="hobbies-collection__sort-btn"
+                    onClick={() => toggleSort("image")}
+                  >
+                    Image{sortMark("image")}
+                  </button>
+                </th>
+                {THEMES_TABLE_COLS.map((col) => (
+                  <th key={col}>
+                    <button
+                      type="button"
+                      className="hobbies-collection__sort-btn"
+                      onClick={() => toggleSort(col)}
+                    >
+                      {FIELD_LABELS[col] || col}
+                      {sortMark(col)}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {loadingThemes || loadingItems ? (
+                <tr>
+                  <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
+                    Loading…
+                  </td>
+                </tr>
+              ) : !selectedTheme ? (
+                <tr>
+                  <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
+                    No items yet.
+                  </td>
+                </tr>
+              ) : sortedItems.length === 0 ? (
+                <tr>
+                  <td colSpan={THEMES_TABLE_COLS.length + 1} className="muted">
+                    No items for this franchise.
+                  </td>
+                </tr>
+              ) : (
+                sortedItems.map((it) => (
+                  <tr
+                    key={`${it.collection_id}-${it.id}`}
+                    className="hobbies-collection__row"
+                  >
+                    <td>
+                      {it.image ? (
+                        <button
+                          type="button"
+                          className="hobbies-collection__thumb-btn"
+                          onMouseEnter={(e) =>
+                            showThumbPreview(e, String(it.image))
+                          }
+                          onMouseLeave={() => setHoverPreview(null)}
+                          onClick={() => {
+                            setHoverPreview(null);
+                            setViewerUrl(
+                              withMediaAccess(String(it.image))
+                            );
+                          }}
+                          aria-label={`View ${it.title || "image"}`}
+                        >
+                          <img
+                            src={withMediaAccess(String(it.image))}
+                            alt=""
+                            className="hobbies-collection__thumb"
+                          />
+                        </button>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    {THEMES_TABLE_COLS.map((col) => (
+                      <td key={col}>
+                        {renderThemesCell(it, col, onOpenCollection)}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      {hoverPreview ? (
+        <div
+          className="hobbies-collection__thumb-preview"
+          style={{ left: hoverPreview.x, top: hoverPreview.y }}
+          aria-hidden
+        >
+          <img src={hoverPreview.url} alt="" />
+        </div>
+      ) : null}
+
+      {viewerUrl ? (
+        <GalleryViewerModal
+          items={[{ id: "preview", url: viewerUrl, caption: "" }]}
+          index={0}
+          onClose={() => setViewerUrl(null)}
+          onIndexChange={() => undefined}
+        />
+      ) : null}
     </div>
   );
 }

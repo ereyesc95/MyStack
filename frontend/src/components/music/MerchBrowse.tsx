@@ -3,25 +3,29 @@ import {
   useMemo,
   useState,
   type MutableRefObject,
+  type ReactNode,
 } from "react";
 import {
   createMerchCategory,
   deleteMerchCategory,
   exportMerchXlsx,
-  fetchMerch,
   fetchMerchCategories,
   updateMerchCategory,
   type MerchCategory,
   type MerchItem,
   type MerchOrientation,
 } from "../../api";
+import {
+  getCachedMerchSnapshot,
+  prefetchMerchInventory,
+} from "../../mediaCollectionsCache";
 import { formatTrackDate } from "../../formatDate";
 import { withMediaAccess } from "../../mediaFileUrl";
+import { getStoredProfile } from "../../auth";
 import {
   IconCardCover,
   IconCardLandscape,
   IconCardPortrait,
-  IconPage,
 } from "../MenuIcons";
 import ExpandableFilterSearch from "../ExpandableFilterSearch";
 import ModalPortal from "../ModalPortal";
@@ -60,6 +64,8 @@ type Props = {
   manageApiRef?: MutableRefObject<MerchBrowseApi | null>;
   onOpenArtist?: (bandId: number, name?: string) => void;
   onOpenShow?: (item: MerchItem) => void;
+  onInventoryChange?: (count: number) => void;
+  belowFilters?: ReactNode;
 };
 
 const ORIENT_OPTS: {
@@ -77,12 +83,25 @@ export default function MerchBrowse({
   manageApiRef,
   onOpenArtist,
   onOpenShow,
+  onInventoryChange,
+  belowFilters,
 }: Props) {
-  const [categories, setCategories] = useState<MerchCategory[]>([]);
-  const [items, setItems] = useState<MerchItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const userId = getStoredProfile()?.user_id;
+  const cachedMerch = getCachedMerchSnapshot(userId);
+  const [categories, setCategories] = useState<MerchCategory[]>(
+    () => cachedMerch?.categories ?? []
+  );
+  const [items, setItems] = useState<MerchItem[]>(
+    () => cachedMerch?.items ?? []
+  );
+  const [loading, setLoading] = useState(() => !cachedMerch);
+  const [chromeReady, setChromeReady] = useState(
+    () => (cachedMerch?.categories.length ?? 0) > 0 || cachedMerch != null
+  );
   const [error, setError] = useState<string | null>(null);
-  const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null);
+  const [activeCategoryId, setActiveCategoryId] = useState<number | null>(
+    () => cachedMerch?.categories[0]?.id ?? null
+  );
   const [search, setSearch] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -114,23 +133,35 @@ export default function MerchBrowse({
     };
   }, [manageApiRef]);
 
-  function reload() {
-    return fetchMerch().then((data) => {
-      setCategories(data.categories || []);
-      setItems(data.items || []);
-      const cats = data.categories || [];
-      setActiveCategoryId((prev) => {
-        if (prev != null && cats.some((c) => c.id === prev)) return prev;
-        return cats[0]?.id ?? null;
-      });
+  function applyMerch(data: {
+    categories: MerchCategory[];
+    items: MerchItem[];
+  }) {
+    const cats = data.categories || [];
+    const nextItems = data.items || [];
+    setCategories(cats);
+    setItems(nextItems);
+    setActiveCategoryId((prev) => {
+      if (prev != null && cats.some((c) => c.id === prev)) return prev;
+      return cats[0]?.id ?? null;
+    });
+    setChromeReady(true);
+    onInventoryChange?.(nextItems.length);
+  }
+
+  function reload(force = true) {
+    return prefetchMerchInventory({ force, userId }).then((snap) => {
+      applyMerch({ categories: snap.categories, items: snap.items });
     });
   }
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError(null);
-    void reload()
+    const warm = Boolean(cachedMerch?.hasItems);
+    if (!warm) setLoading(true);
+    // Always refresh on mount so an empty sticky cache cannot hide Souvenirs.
+    void reload(true)
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       })
@@ -140,6 +171,7 @@ export default function MerchBrowse({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const activeCategory = useMemo(
@@ -185,29 +217,44 @@ export default function MerchBrowse({
 
   return (
     <div className="merch-browse">
-      <div className="merch-browse__subbar filter-subbar">
-        <div className="merch-browse__tabs" role="tablist" aria-label="Merch categories">
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={activeCategoryId === c.id}
-              className={`merch-browse__tab${
-                activeCategoryId === c.id ? " is-active" : ""
-              }`}
-              onClick={() => setActiveCategoryId(c.id)}
-            >
-              {c.label}
-              <span className="merch-browse__tab-count">{c.count ?? 0}</span>
-            </button>
-          ))}
-        </div>
-        <div className="merch-browse__actions">
-          <button type="button" className="btn" onClick={onExportExcel}>
-            <IconPage className="collection-browse__empty-icon" />
-            Export Excel
-          </button>
+      <div className="artist-browse-sticky">
+        <div
+          className={`filter-subbar filter-subbar--spread${
+            chromeReady ? "" : " filter-subbar--pending"
+          }`}
+          role="tablist"
+          aria-label="Merch categories"
+          aria-busy={!chromeReady}
+        >
+          {chromeReady
+            ? categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeCategoryId === c.id}
+                  className={activeCategoryId === c.id ? "active" : undefined}
+                  onClick={() => setActiveCategoryId(c.id)}
+                >
+                  {c.label.toLocaleUpperCase()}
+                  {typeof c.count === "number" ? (
+                    <span className="filter-badge">{c.count}</span>
+                  ) : null}
+                </button>
+              ))
+            : (
+              <>
+                <button type="button" disabled>
+                  …
+                </button>
+                <button type="button" disabled>
+                  …
+                </button>
+                <button type="button" disabled>
+                  …
+                </button>
+              </>
+            )}
           <ExpandableFilterSearch
             className="merch-browse__search"
             value={search}
@@ -217,6 +264,8 @@ export default function MerchBrowse({
           />
         </div>
       </div>
+
+      {belowFilters}
 
       {error ? <p className="error merch-browse__status">{error}</p> : null}
       {loading && items.length === 0 ? (

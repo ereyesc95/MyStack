@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MutableRefObject } from "react";
+import type { MutableRefObject, ReactNode } from "react";
 import {
   commitCollectionImport,
   deleteCollectionItems,
   exportCollectionXlsx,
-  fetchCollection,
-  fetchCollectionFacets,
   fetchFilterOptions,
   previewCollectionImport,
 } from "../../api";
 import type { CollectionLeaf } from "../../types";
+import {
+  getCachedRecordsFacets,
+  getCachedRecordsPage,
+  loadRecordsFacets,
+  loadRecordsPage,
+  recordsPageCacheKey,
+  setCachedRecordsFacets,
+  type RecordsFacetsSnapshot,
+} from "../../recordsCollectionCache";
 import CollectionModal from "./CollectionModal";
 import ModalPortal from "../ModalPortal";
 import ExpandableFilterSearch from "../ExpandableFilterSearch";
+import FilterBarDropdown from "../FilterBarDropdown";
 import { IconImport, IconPage, IconPlus } from "../MenuIcons";
 import { DEFAULT_DISC_URL } from "./release/releaseTrackPanelMeta";
 import {
@@ -28,6 +36,38 @@ import {
 
 import ArtistCardSkeletonGrid from "../ArtistCardSkeletonGrid";
 import VinylShelf from "./VinylShelf";
+
+const EMPTY_FACETS: RecordsFacetsSnapshot = {
+  media: [],
+  animation: [],
+  canvas: [],
+  genres: [],
+  subgenre_groups: [],
+  country_groups: [],
+  continents: [],
+  counts: {
+    pending: 0,
+    orphan: 0,
+    autographs: 0,
+    matched: 0,
+    media: 0,
+    animation: 0,
+    canvas: 0,
+    genre: 0,
+    country: 0,
+  },
+  total: 0,
+};
+
+function defaultRecordsParams(apiView: "table" | "cards") {
+  return {
+    sort: "artist",
+    order: "asc" as const,
+    view: apiView,
+    page: 1,
+    page_size: 30,
+  };
+}
 
 type BrowseView = "list" | "cover" | "banner" | "shelf";
 
@@ -69,6 +109,8 @@ type Props = {
   manageApiRef?: MutableRefObject<CollectionBrowseApi | null>;
   onInventoryChange?: (hasItems: boolean, total?: number) => void;
   onClearModeChange?: (active: boolean) => void;
+  /** Rendered directly under the sticky filter bar (e.g. HobbyStack identity). */
+  belowFilters?: ReactNode;
 };
 
 const DROPDOWN_FILTERS = new Set([
@@ -358,15 +400,21 @@ export default function CollectionBrowse({
   manageApiRef,
   onInventoryChange,
   onClearModeChange,
+  belowFilters,
 }: Props) {
   const [viewLocal] = useState<BrowseView>("list");
   const view = viewProp ?? viewLocal;
 
   const apiView = view === "list" ? "table" : "cards";
+  const initialPageKey = recordsPageCacheKey(defaultRecordsParams(apiView));
+  const initialPage = getCachedRecordsPage(initialPageKey);
+  const initialFacets = getCachedRecordsFacets();
 
-  const [items, setItems] = useState<CollectionLeaf[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<CollectionLeaf[]>(
+    () => initialPage?.items ?? []
+  );
+  const [total, setTotal] = useState(() => initialPage?.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialPage);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [subfilter, setSubfilter] = useState("");
@@ -397,7 +445,9 @@ export default function CollectionBrowse({
   const fileRef = useRef<HTMLInputElement>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [cardEditionByKey, setCardEditionByKey] = useState<Record<string, number>>({});
-  const [inventoryTotal, setInventoryTotal] = useState(0);
+  const [inventoryTotal, setInventoryTotal] = useState(
+    () => initialPage?.inventoryTotal ?? initialFacets?.total ?? 0
+  );
   const [clearMode, setClearMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [removeConfirm, setRemoveConfirm] = useState(false);
@@ -419,20 +469,23 @@ export default function CollectionBrowse({
     }[];
     continents: { id: number; name: string }[];
     counts: FacetCounts;
-  }>({
-    media: [],
-    animation: [],
-    canvas: [],
-    genres: [],
-    subgenre_groups: [],
-    country_groups: [],
-    continents: [],
-    counts: EMPTY_COUNTS,
+  }>(() => {
+    const f = initialFacets ?? EMPTY_FACETS;
+    return {
+      media: f.media,
+      animation: f.animation,
+      canvas: f.canvas,
+      genres: f.genres,
+      subgenre_groups: f.subgenre_groups,
+      country_groups: f.country_groups,
+      continents: f.continents,
+      counts: { ...EMPTY_COUNTS, ...f.counts },
+    };
   });
 
-  const refreshFacets = useCallback(async () => {
+  const refreshFacets = useCallback(async (force = false) => {
     try {
-      const f = await fetchCollectionFacets();
+      const f = await loadRecordsFacets({ force });
       setInventoryTotal(f.total);
       let subgenre_groups = f.subgenre_groups || [];
       let country_groups = f.country_groups || [];
@@ -545,7 +598,7 @@ export default function CollectionBrowse({
         continents = f.continents;
       }
 
-      setFacets({
+      const next = {
         media: f.media || [],
         animation: f.animation || [],
         canvas: f.canvas || [],
@@ -554,18 +607,22 @@ export default function CollectionBrowse({
         country_groups,
         continents,
         counts: { ...EMPTY_COUNTS, ...(f.counts || {}) },
-      });
+        total: f.total,
+      };
+      setFacets(next);
+      setCachedRecordsFacets(next);
     } catch {
       /* keep prior facets */
     }
   }, [items]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const loadSeq = useRef(0);
+
+  const load = useCallback(
+    async (force = false) => {
+      const seq = ++loadSeq.current;
       const size = pageSize === "all" ? 10000 : pageSize;
-      const data = await fetchCollection({
+      const params = {
         q: q || undefined,
         subfilter: subfilter || undefined,
         media: mediaFilter || undefined,
@@ -579,61 +636,103 @@ export default function CollectionBrowse({
         view: apiView,
         page: pageSize === "all" ? 1 : page,
         page_size: size,
-      });
-      setItems(data.items);
-      const groupHeaders = data.items.filter((r) => r.row_kind === "group").length;
-      setTotal(Math.max(0, data.total - groupHeaders));
-      const unfiltered =
-        !q &&
-        !subfilter &&
-        !mediaFilter &&
-        !animFilter &&
-        !canvasFilter &&
-        !genreFilter &&
-        !countryFilter &&
-        !continentFilter;
-      if (unfiltered) setInventoryTotal(data.total);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    q,
-    subfilter,
-    mediaFilter,
-    animFilter,
-    canvasFilter,
-    genreFilter,
-    countryFilter,
-    continentFilter,
-    sort,
-    order,
-    apiView,
-    page,
-    pageSize,
-  ]);
+      };
+      const queryKey = recordsPageCacheKey(params);
+      const cached = !force ? getCachedRecordsPage(queryKey) : null;
+      const warm =
+        cached != null &&
+        ((cached.items?.length ?? 0) > 0 || (cached.total ?? 0) > 0);
+      if (warm && cached) {
+        setItems(cached.items);
+        setTotal(cached.total);
+        if (typeof cached.inventoryTotal === "number") {
+          setInventoryTotal(cached.inventoryTotal);
+        }
+        setLoading(false);
+      } else if (!warm) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        // Always hit the network after paint so empty sticky caches cannot hide inventory.
+        const data = await loadRecordsPage(params, { force: true });
+        if (seq !== loadSeq.current) return;
+        setItems(data.items);
+        setTotal(data.total);
+        if (typeof data.inventoryTotal === "number") {
+          setInventoryTotal(data.inventoryTotal);
+        }
+      } catch (e) {
+        if (seq !== loadSeq.current) return;
+        setError(e instanceof Error ? e.message : String(e));
+        if (!warm) setItems([]);
+      } finally {
+        if (seq === loadSeq.current) setLoading(false);
+      }
+    },
+    [
+      q,
+      subfilter,
+      mediaFilter,
+      animFilter,
+      canvasFilter,
+      genreFilter,
+      countryFilter,
+      continentFilter,
+      sort,
+      order,
+      apiView,
+      page,
+      pageSize,
+    ]
+  );
 
   useEffect(() => {
-    void load();
+    void load(false);
+    return () => {
+      loadSeq.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
-    // Drop previous view payload so table rows never flash as cover/banner cards.
-    setItems([]);
+    // Prefer cached payload for the new view; only blank when nothing is warm.
     setCardEditionByKey({});
-    setLoading(true);
+    const key = recordsPageCacheKey({
+      q: q || undefined,
+      subfilter: subfilter || undefined,
+      media: mediaFilter || undefined,
+      animation: animFilter || undefined,
+      canvas: canvasFilter || undefined,
+      genre: genreFilter || undefined,
+      country: countryFilter || undefined,
+      continent: continentFilter || undefined,
+      sort,
+      order,
+      view: apiView,
+      page: pageSize === "all" ? 1 : page,
+      page_size: pageSize === "all" ? 10000 : pageSize,
+    });
+    const cached = getCachedRecordsPage(key);
+    if (cached) {
+      setItems(cached.items);
+      setTotal(cached.total);
+      setLoading(false);
+    } else {
+      setItems([]);
+      setLoading(true);
+    }
+    // View switch only — load() effect revalidates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiView]);
 
   useEffect(() => {
-    void refreshFacets();
+    void refreshFacets(false);
   }, [refreshFacets]);
 
   useEffect(() => {
     const onChanged = () => {
-      void load();
-      void refreshFacets();
+      void load(true);
+      void refreshFacets(true);
     };
     window.addEventListener("collection-changed", onChanged);
     return () => window.removeEventListener("collection-changed", onChanged);
@@ -957,8 +1056,8 @@ export default function CollectionBrowse({
       setRemoveSeeItems(false);
       setClearMode(false);
       setSelectedIds(new Set());
-      await load();
-      await refreshFacets();
+      await load(true);
+      await refreshFacets(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1031,8 +1130,8 @@ export default function CollectionBrowse({
     try {
       await commitCollectionImport(importPreview.rows);
       setImportPreview(null);
-      await load();
-      await refreshFacets();
+      await load(true);
+      await refreshFacets(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1257,10 +1356,10 @@ export default function CollectionBrowse({
   }
 
   function renderFilterDropdown(id: string) {
-    if (openDropdown !== id) return null;
+    const open = openDropdown === id;
     if (id === "media") {
       return (
-        <ul className="collection-browse__dropdown" role="listbox">
+        <FilterBarDropdown open={open}>
           <li>
             <button
               type="button"
@@ -1289,12 +1388,12 @@ export default function CollectionBrowse({
               </button>
             </li>
           ))}
-        </ul>
+        </FilterBarDropdown>
       );
     }
     if (id === "animation") {
       return (
-        <ul className="collection-browse__dropdown" role="listbox">
+        <FilterBarDropdown open={open}>
           <li>
             <button
               type="button"
@@ -1323,12 +1422,12 @@ export default function CollectionBrowse({
               </button>
             </li>
           ))}
-        </ul>
+        </FilterBarDropdown>
       );
     }
     if (id === "canvas") {
       return (
-        <ul className="collection-browse__dropdown" role="listbox">
+        <FilterBarDropdown open={open}>
           <li>
             <button
               type="button"
@@ -1357,7 +1456,7 @@ export default function CollectionBrowse({
               </button>
             </li>
           ))}
-        </ul>
+        </FilterBarDropdown>
       );
     }
     if (id === "genre") {
@@ -1380,13 +1479,17 @@ export default function CollectionBrowse({
             )
           : [];
       return (
-        <div className="collection-browse__dropdown collection-browse__dropdown--searchable">
+        <FilterBarDropdown
+          open={open}
+          as="div"
+          className="collection-browse__dropdown--searchable"
+        >
           <input
             type="text"
             className="collection-browse__dropdown-search"
             placeholder="Search genres…"
             value={dropdownQuery}
-            autoFocus
+            autoFocus={open}
             onChange={(e) => setDropdownQuery(e.target.value)}
             onClick={(e) => e.stopPropagation()}
           />
@@ -1450,7 +1553,7 @@ export default function CollectionBrowse({
               <li className="collection-browse__dropdown-empty">No matches</li>
             ) : null}
           </ul>
-        </div>
+        </FilterBarDropdown>
       );
     }
     if (id === "country") {
@@ -1471,13 +1574,17 @@ export default function CollectionBrowse({
         }))
         .filter((g) => g.items.length > 0);
       return (
-        <div className="collection-browse__dropdown collection-browse__dropdown--searchable">
+        <FilterBarDropdown
+          open={open}
+          as="div"
+          className="collection-browse__dropdown--searchable"
+        >
           <input
             type="text"
             className="collection-browse__dropdown-search"
             placeholder="Search countries…"
             value={dropdownQuery}
-            autoFocus
+            autoFocus={open}
             onChange={(e) => setDropdownQuery(e.target.value)}
             onClick={(e) => e.stopPropagation()}
           />
@@ -1538,7 +1645,7 @@ export default function CollectionBrowse({
               <li className="collection-browse__dropdown-empty">No matches</li>
             ) : null}
           </ul>
-        </div>
+        </FilterBarDropdown>
       );
     }
     return null;
@@ -1636,59 +1743,58 @@ export default function CollectionBrowse({
                     {pageSize === "all" ? "All" : pageSize}
                     <span aria-hidden> ▾</span>
                   </button>
-                  {pageSizeMenuOpen ? (
-                    <ul
-                      className="collection-browse__page-size-menu"
-                      role="listbox"
-                    >
-                      {PAGE_SIZE_PRESETS.map((n) => (
-                        <li key={n}>
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={pageSize === n}
-                            className={pageSize === n ? "active" : undefined}
-                            onClick={() => applyPageSize(n)}
-                          >
-                            {n}
-                          </button>
-                        </li>
-                      ))}
-                      <li>
+                  <FilterBarDropdown
+                    open={pageSizeMenuOpen}
+                    baseClass=""
+                    className="collection-browse__page-size-menu"
+                  >
+                    {PAGE_SIZE_PRESETS.map((n) => (
+                      <li key={n}>
                         <button
                           type="button"
                           role="option"
-                          aria-selected={pageSize === "all"}
-                          className={pageSize === "all" ? "active" : undefined}
-                          onClick={() => applyPageSize("all")}
+                          aria-selected={pageSize === n}
+                          className={pageSize === n ? "active" : undefined}
+                          onClick={() => applyPageSize(n)}
                         >
-                          All
+                          {n}
                         </button>
                       </li>
-                      <li className="collection-browse__page-size-custom">
-                        <label>
-                          Custom (10–100)
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            className="collection-browse__page-size-input"
-                            aria-label="Custom items per page"
-                            value={pageSizeInput === "all" ? "" : pageSizeInput}
-                            onChange={(e) =>
-                              setPageSizeInput(e.target.value.replace(/[^\d]/g, ""))
+                    ))}
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={pageSize === "all"}
+                        className={pageSize === "all" ? "active" : undefined}
+                        onClick={() => applyPageSize("all")}
+                      >
+                        All
+                      </button>
+                    </li>
+                    <li className="collection-browse__page-size-custom">
+                      <label>
+                        Custom (10–100)
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          className="collection-browse__page-size-input"
+                          aria-label="Custom items per page"
+                          value={pageSizeInput === "all" ? "" : pageSizeInput}
+                          onChange={(e) =>
+                            setPageSizeInput(e.target.value.replace(/[^\d]/g, ""))
+                          }
+                          onBlur={commitPageSizeInput}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitPageSizeInput();
                             }
-                            onBlur={commitPageSizeInput}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                commitPageSizeInput();
-                              }
-                            }}
-                          />
-                        </label>
-                      </li>
-                    </ul>
-                  ) : null}
+                          }}
+                        />
+                      </label>
+                    </li>
+                  </FilterBarDropdown>
                 </div>
                 <div className="pagination-info collection-browse__page-center">
                   <input
@@ -1766,6 +1872,8 @@ export default function CollectionBrowse({
           </div>
         </div>
       ) : null}
+
+      {belowFilters}
 
       {busy ? <p className="muted">{busy}</p> : null}
       {error ? <p className="error">{error}</p> : null}
@@ -2218,8 +2326,8 @@ export default function CollectionBrowse({
           isAdmin={isAdmin}
           onClose={() => setModal(null)}
           onSaved={() => {
-            void load();
-            void refreshFacets();
+            void load(true);
+            void refreshFacets(true);
           }}
         />
       ) : null}

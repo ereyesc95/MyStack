@@ -287,6 +287,7 @@ def _write_media_row(
 def migrate_linked_music_to_media(db: Session, user_id: int) -> list[HobbyCollection]:
     """Convert legacy linked Music Collection/Merch cards into media collections."""
     changed: list[HobbyCollection] = []
+    deleted = False
     rows = db.scalars(
         select(HobbyCollection).where(HobbyCollection.hbc_user_id == user_id)
     ).all()
@@ -297,8 +298,22 @@ def migrate_linked_music_to_media(db: Session, user_id: int) -> list[HobbyCollec
             continue
         mod = str((link or {}).get("module") or "").casefold()
         tab = str((link or {}).get("tab") or "").casefold()
+        name_key = (row.hbc_name or "").strip().casefold()
+        # Old "Music" portal cards often linked to music/collection (or omitted tab).
+        if mod == "music" and not tab and name_key in {"music", "records", "merch"}:
+            tab = "merch" if name_key == "merch" else "collection"
         mapped = _LEGACY_LINK_TO_MEDIA.get((mod, tab))
         if not mapped:
+            # Still drop a bare Music→MusicStack portal once Records exists.
+            if (
+                mod == "music"
+                and name_key == "music"
+                and find_media_collection(
+                    db, user_id, module="music", backend=BACKEND_RECORDS
+                )
+            ):
+                db.delete(row)
+                deleted = True
             continue
         # Skip if a proper media row for this backend already exists (other than self).
         other = find_media_collection(
@@ -307,6 +322,7 @@ def migrate_linked_music_to_media(db: Session, user_id: int) -> list[HobbyCollec
         if other and other.hbc_id != row.hbc_id:
             # Drop redundant linked card.
             db.delete(row)
+            deleted = True
             continue
         spec = normalize_media_spec(
             module=mapped["module"],
@@ -324,7 +340,7 @@ def migrate_linked_music_to_media(db: Session, user_id: int) -> list[HobbyCollec
                 existing=row,
             )
         )
-    if changed:
+    if changed or deleted:
         db.commit()
     return changed
 
@@ -733,6 +749,8 @@ def list_franchise_items(
         cname = col.get("name") or "Collection"
         cid = col.get("id")
         if mod == "music" and back == BACKEND_RECORDS:
+            from app.music_collection import serialize_item
+
             rows = db.scalars(
                 select(CollectionItem).where(CollectionItem.col_user_id == user_id)
             ).all()
@@ -740,6 +758,7 @@ def list_franchise_items(
                 artist = (row.col_artist or "").strip()
                 if artist.casefold() != want:
                     continue
+                ser = serialize_item(db, row, include_previews=True)
                 items.append(
                     {
                         "id": f"records-{row.col_id}",
@@ -755,6 +774,7 @@ def list_franchise_items(
                         "artist": artist,
                         "band_id": row.col_band_id,
                         "release_id": row.col_release_id,
+                        "cover_url": ser.get("cover_url"),
                     }
                 )
         elif mod == "music" and back == BACKEND_MERCH:

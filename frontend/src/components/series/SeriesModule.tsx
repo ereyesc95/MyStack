@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  fetchMediaCollections,
   fetchSeriesCatalog,
   fetchSeriesFilterOptions,
   resolveBooksPath,
   resolveGamesPath,
   resolveMoviesPath,
-  type HobbyCollection,
 } from "../../api";
+import { useMediaCollectionsChrome } from "../../useMediaCollectionsChrome";
 import {
   getCachedUniverses,
   prefetchUniverses,
@@ -91,7 +90,9 @@ import SeriesHome from "./SeriesHome";
 import SeriesSubseriesPage, {
   type SeriesCatalogBrowseTarget,
 } from "./SeriesSubseriesPage";
-import PhysicalCollectionBrowse from "../PhysicalCollectionBrowse";
+import PhysicalCollectionBrowse, {
+  type PhysicalCollectionBrowseApi,
+} from "../PhysicalCollectionBrowse";
 
 type SeriesTab = "home" | "catalog" | "collections";
 
@@ -266,14 +267,12 @@ export default function SeriesModule({
   /** True when a leaf/show was opened directly from Home (Best Series), not via franchise hub. */
   const directLeafFromHomeRef = useRef(false);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
-  const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
-    []
-  );
+  const physicalManageRef = useRef<PhysicalCollectionBrowseApi | null>(null);
+  const mediaChrome = useMediaCollectionsChrome("series", userId, syncTick);
 
   useEffect(() => {
     if (!userId) {
       setOwnership(null);
-      setMediaCollections([]);
       return;
     }
     let cancelled = false;
@@ -284,13 +283,6 @@ export default function SeriesModule({
         })
         .catch(() => {
           if (!cancelled) setOwnership(null);
-        });
-      void fetchMediaCollections({ module: "series", onlyWithItems: true })
-        .then((res) => {
-          if (!cancelled) setMediaCollections(res.collections || []);
-        })
-        .catch(() => {
-          if (!cancelled) setMediaCollections([]);
         });
     };
     load();
@@ -306,10 +298,9 @@ export default function SeriesModule({
     };
   }, [userId, syncTick]);
 
+  // HobbyStack owns Physical media cards; Series only surfaces what exists there.
   const showCollectionsTab =
-    mediaCollections.length > 0 ||
-    (ownership?.counts.owned ?? 0) > 0 ||
-    tab === "collections";
+    mediaChrome.collections.length > 0 || tab === "collections";
 
   const ownedFranchises = useMemo(
     () => markFranchiseOwnership(franchises, ownership),
@@ -1307,48 +1298,53 @@ export default function SeriesModule({
         media={media}
         mediaOptions={mediaOptions}
         onSelectMedia={onSelectMedia}
-        tabs={[
-          {
-            id: "home",
-            label: "HOME",
-            active: tab === "home",
-            onClick: () => {
-              setTab("home");
-              pushSeriesRootRoute();
-              onNavigate({
-                franchiseId: undefined,
-                subseriesId: undefined,
-                seasonId: undefined,
-                section: "overview",
-              });
-            },
-          },
-          {
-            id: "catalog",
-            label: "SERIES",
-            active: tab === "catalog",
-            onClick: () => {
-              setTab("catalog");
-              pushSeriesCatalogRoute();
-              onNavigate({
-                franchiseId: undefined,
-                subseriesId: undefined,
-                seasonId: undefined,
-                section: "overview",
-              });
-            },
-          },
-          ...(showCollectionsTab
+        tabsReady={mediaChrome.ready}
+        tabs={
+          mediaChrome.ready
             ? [
                 {
-                  id: "collections" as const,
-                  label: "COLLECTIONS",
-                  active: tab === "collections",
-                  onClick: () => setTab("collections"),
+                  id: "home",
+                  label: "HOME",
+                  active: tab === "home",
+                  onClick: () => {
+                    setTab("home");
+                    pushSeriesRootRoute();
+                    onNavigate({
+                      franchiseId: undefined,
+                      subseriesId: undefined,
+                      seasonId: undefined,
+                      section: "overview",
+                    });
+                  },
                 },
+                {
+                  id: "catalog",
+                  label: "SERIES",
+                  active: tab === "catalog",
+                  onClick: () => {
+                    setTab("catalog");
+                    pushSeriesCatalogRoute();
+                    onNavigate({
+                      franchiseId: undefined,
+                      subseriesId: undefined,
+                      seasonId: undefined,
+                      section: "overview",
+                    });
+                  },
+                },
+                ...(showCollectionsTab
+                  ? [
+                      {
+                        id: "collections" as const,
+                        label: "COLLECTIONS",
+                        active: tab === "collections",
+                        onClick: () => setTab("collections"),
+                      },
+                    ]
+                  : []),
               ]
-            : []),
-        ]}
+            : []
+        }
         menu={
           <>
             {busy ? (
@@ -1435,6 +1431,14 @@ export default function SeriesModule({
                   : undefined
               }
               manageCatalogLabel="My series"
+              showManageCollection={tab === "collections"}
+              manageCollectionLabel="Physical"
+              onCollectionImport={() =>
+                physicalManageRef.current?.importExcel()
+              }
+              onCollectionExport={() =>
+                physicalManageRef.current?.exportExcel()
+              }
               menuChrome={
                 portraitMenuChrome &&
                 (showHomeWrapped ||
@@ -1559,6 +1563,7 @@ export default function SeriesModule({
         <PhysicalCollectionBrowse
           module="series"
           unitNoun="show"
+          manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const franchise =
               item.franchise ||

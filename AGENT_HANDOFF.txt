@@ -525,18 +525,27 @@ Admin Setup / play local  → adminSetupContext, media open-local API
 24. MEDIA COLLECTIONS (2026-12)
 ================================================================================
 
-HobbyStack owns **media collections** (replacing Linked for inventories):
+HobbyStack owns **media collections** (home of Records/Merch/Physical cards;
+modules only mirror what exists in HobbyStack — they do not invent tabs from
+raw inventory alone):
 
+- Items are **not copied** into HobbyItem rows. Records → ``collection_items``;
+  Merch → Tours Souvenirs scan; Physical → ``leaf_ownership``. HobbyStack cards
+  are the identity/home; browse UIs read those backends in place (including
+  from HobbyStack collection pages).
+- Leaf “Add to collection” / Owned still writes those backends and ensures the
+  HobbyStack media card exists.
 - Flag: preset ``media`` + meta.media { module, view_kind: catalog|gallery,
   pin_order, backend: records|merch|ownership|native }
 - Private: create/see/edit only with mystacknsfw unlock; per-profile always
-- Music: Records (catalog/records) + Merch (gallery/merch) auto-ensured when
-  the profile has items; empty collections are not created
+- Music: Records (catalog/records) + Merch (gallery/merch) auto-ensured in
+  HobbyStack when the profile has items; empty collections are not created
 - Movies/Series/Books/Games: Physical (catalog/ownership) auto-ensured when the
   profile has owned/signed leaves (leaf_ownership bridge). Marking Owned on a
   leaf page triggers ensure.
-- Module UI: one COLLECTION**S** tab when any media collection has items;
-  Music subbar when 2+ (Records/Merch); other modules show Physical browse
+- Module UI: COLLECTIONS tab appears only when a HobbyStack media card exists
+  for that module (with items); Music subbar when 2+ (Records/Merch); other
+  modules show Physical browse. No synthetic legacy “Music” hub portal.
 - Excel:
   - Records — Collection.xlsx import/export (unchanged)
   - Merch — Merch.xlsx export (disk Souvenirs inventory; no import)

@@ -11,10 +11,13 @@ import {
   fetchArtistCards,
   fetchFilterOptions,
   fetchGlobalLiveShowsCard,
-  fetchMediaCollections,
   fetchUserPlaylists,
   type HobbyCollection,
 } from "../../api";
+import {
+  getCachedMediaCollections,
+  prefetchMediaCollections,
+} from "../../mediaCollectionsCache";
 import {
   getGlobalMusicAudioElement,
   getGlobalMusicSnapshot,
@@ -131,7 +134,6 @@ import {
   IconHeadphones,
   IconLineup,
   IconList,
-  IconPage,
   IconPencil,
   IconStar,
   IconUniverse,
@@ -310,7 +312,11 @@ export default function MusicModule({
     () => getCachedCollectionHasItems() != null
   );
   const [mediaCollections, setMediaCollections] = useState<HobbyCollection[]>(
-    []
+    () => getCachedMediaCollections("music", userId)?.collections ?? []
+  );
+  /** Hold Records|Merch subbar until HobbyStack media cards known (cache or first fetch). */
+  const [collectionsChromeReady, setCollectionsChromeReady] = useState(
+    () => getCachedMediaCollections("music", userId) != null
   );
   const collectionManageRef = useRef<CollectionBrowseApi | null>(null);
   const pendingCollectionManual = useRef(false);
@@ -744,48 +750,55 @@ export default function MusicModule({
   useEffect(() => {
     if (!userId) {
       setMediaCollections([]);
+      setCollectionsChromeReady(true);
       return;
     }
     let cancelled = false;
-    const load = () => {
-      void fetchMediaCollections({ module: "music", onlyWithItems: true })
-        .then((res) => {
-          if (!cancelled) setMediaCollections(res.collections || []);
-        })
-        .catch(() => {
-          if (!cancelled) setMediaCollections([]);
-        });
+    const apply = (snap: { collections: HobbyCollection[] }) => {
+      if (cancelled) return;
+      setMediaCollections(snap.collections || []);
+      setCollectionsChromeReady(true);
     };
-    load();
-    const onChanged = () => load();
+    const load = (force = false) => {
+      const cached = getCachedMediaCollections("music", userId);
+      if (cached && !force) {
+        apply(cached);
+        // Background refresh keeps cache warm without restaggering chrome.
+        void prefetchMediaCollections("music", { force: true, userId }).then(
+          (snap) => {
+            if (!cancelled) apply(snap);
+          }
+        );
+        return;
+      }
+      if (!cached) setCollectionsChromeReady(false);
+      void prefetchMediaCollections("music", { force: true, userId }).then(
+        (snap) => apply(snap)
+      );
+    };
+    load(false);
+    const onChanged = () => load(true);
     window.addEventListener("collection-changed", onChanged);
     return () => {
       cancelled = true;
       window.removeEventListener("collection-changed", onChanged);
     };
-  }, [userId, collectionHasItems]);
+  }, [userId]);
 
+  // HobbyStack owns media collection cards; Music only surfaces what exists there.
   const musicMediaCols = useMemo(() => {
-    // Prefer API media collections; fall back to legacy tab presence.
-    if (mediaCollections.length) return mediaCollections;
-    const fallback: HobbyCollection[] = [];
-    if (collectionHasItems) {
-      fallback.push({
-        id: -1,
-        name: "Records",
-        preset: "media",
-        preset_label: "Media",
-        fields: [],
-        item_count: 1,
-        media: true,
-        media_module: "music",
-        view_kind: "catalog",
-        media_backend: "records",
-        pin_order: 10,
-      });
+    if (!collectionsChromeReady) return [];
+    const byBackend = new Map<string, HobbyCollection>();
+    for (const col of mediaCollections) {
+      const back = (col.media_backend || "").toLowerCase();
+      if (back === "records" || back === "merch") byBackend.set(back, col);
+      else if (col.view_kind === "gallery") byBackend.set("merch", col);
+      else if (col.view_kind === "catalog") byBackend.set("records", col);
     }
-    return fallback;
-  }, [mediaCollections, collectionHasItems]);
+    return Array.from(byBackend.values()).sort(
+      (a, b) => (a.pin_order ?? 100) - (b.pin_order ?? 100)
+    );
+  }, [mediaCollections, collectionsChromeReady]);
 
   const showCollectionsTab =
     musicMediaCols.length > 0 || tab === "collection" || tab === "merch";
@@ -1658,9 +1671,9 @@ export default function MusicModule({
           media={mediaOptions.find((m) => m.kind === "music") ?? mediaOptions[0]}
           mediaOptions={mediaOptions}
           onSelectMedia={onSelectMedia}
-          tabsReady={collectionPresenceReady}
+          tabsReady={collectionsChromeReady}
           tabs={
-            collectionPresenceReady
+            collectionsChromeReady
               ? [
                   {
                     id: "home",
@@ -1680,6 +1693,12 @@ export default function MusicModule({
                     active: tab === "playlists",
                     onClick: () => onTab("playlists"),
                   },
+                  {
+                    id: "events",
+                    label: "EVENTS",
+                    active: tab === "events",
+                    onClick: () => onTab("events"),
+                  },
                   ...(showCollectionsTab
                     ? [
                         {
@@ -1697,12 +1716,6 @@ export default function MusicModule({
                         },
                       ]
                     : []),
-                  {
-                    id: "events",
-                    label: "EVENTS",
-                    active: tab === "events",
-                    onClick: () => onTab("events"),
-                  },
                 ]
               : []
           }
@@ -1812,28 +1825,49 @@ export default function MusicModule({
                   setShowAddPlaylist(true);
                 }}
                 showManageCollection={
-                  tab === "collection" || !collectionHasItems
+                  tab === "collection" ||
+                  tab === "merch" ||
+                  !collectionHasItems
                 }
-                collectionClearMode={collectionClearMode}
-                onCollectionAddManual={() => {
-                  if (tab !== "collection") {
-                    pendingCollectionManual.current = true;
-                    onTab("collection");
+                manageCollectionLabel={
+                  tab === "merch" ? "Merch" : "My collection"
+                }
+                collectionClearMode={
+                  tab === "collection" ? collectionClearMode : false
+                }
+                onCollectionAddManual={
+                  tab === "merch"
+                    ? undefined
+                    : () => {
+                        if (tab !== "collection") {
+                          pendingCollectionManual.current = true;
+                          onTab("collection");
+                          return;
+                        }
+                        collectionManageRef.current?.openManual();
+                      }
+                }
+                onCollectionImport={
+                  tab === "merch"
+                    ? undefined
+                    : () => collectionManageRef.current?.importExcel()
+                }
+                onCollectionExport={() => {
+                  if (tab === "merch") {
+                    merchManageRef.current?.exportExcel();
                     return;
                   }
-                  collectionManageRef.current?.openManual();
+                  collectionManageRef.current?.exportExcel();
                 }}
-                onCollectionImport={() =>
-                  collectionManageRef.current?.importExcel()
+                onCollectionClear={
+                  tab === "merch"
+                    ? undefined
+                    : () => collectionManageRef.current?.startClearMode()
                 }
-                onCollectionExport={() =>
-                  collectionManageRef.current?.exportExcel()
-                }
-                onCollectionClear={() =>
-                  collectionManageRef.current?.startClearMode()
-                }
-                onCollectionCancelClear={() =>
-                  collectionManageRef.current?.cancelClearMode()
+                onCollectionCancelClear={
+                  tab === "merch"
+                    ? undefined
+                    : () => collectionManageRef.current?.cancelClearMode()
                 }
                 menuChrome={
                   portraitMenuChrome &&
@@ -2021,15 +2055,6 @@ export default function MusicModule({
                           </button>
                         </>
                       ) : null}
-                      {tab === "merch" ? (
-                        <button
-                          type="button"
-                          onClick={() => merchManageRef.current?.exportExcel()}
-                        >
-                          <IconPage className="menu-item-icon" />
-                          Export Merch Excel
-                        </button>
-                      ) : null}
                       {tab === "merch" && isAdmin ? (
                         <button
                           type="button"
@@ -2052,38 +2077,39 @@ export default function MusicModule({
 
       {showModuleChrome &&
       (tab === "collection" || tab === "merch") &&
+      collectionsChromeReady &&
       musicMediaCols.length > 1 ? (
-        <div
-          className="music-collections-subbar"
-          role="tablist"
-          aria-label="Collections"
-        >
-          {musicMediaCols.map((col) => {
-            const isRecords =
-              col.media_backend === "records" || col.view_kind === "catalog";
-            const isMerch =
-              col.media_backend === "merch" || col.view_kind === "gallery";
-            const active =
-              (tab === "collection" && isRecords) ||
-              (tab === "merch" && isMerch) ||
-              (collectionsSubActive?.id === col.id &&
-                ((tab === "collection" && isRecords) ||
-                  (tab === "merch" && isMerch)));
-            return (
-              <button
-                key={col.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`music-collections-subbar__tab${
-                  active ? " is-active" : ""
-                }`}
-                onClick={() => onTab(isMerch ? "merch" : "collection")}
-              >
-                {col.name}
-              </button>
-            );
-          })}
+        <div className="artist-browse-sticky music-collections-sticky">
+          <div
+            className="filter-subbar filter-subbar--spread"
+            role="tablist"
+            aria-label="Collections"
+          >
+            {musicMediaCols.map((col) => {
+              const back = (col.media_backend || "").toLowerCase();
+              const isMerch =
+                back === "merch" || (!back && col.view_kind === "gallery");
+              const isRecords =
+                back === "records" ||
+                (!back && col.view_kind === "catalog") ||
+                (!isMerch && !back);
+              const active =
+                (tab === "collection" && isRecords) ||
+                (tab === "merch" && isMerch);
+              return (
+                <button
+                  key={`${back || col.view_kind || "col"}-${col.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={active ? "active" : undefined}
+                  onClick={() => onTab(isMerch ? "merch" : "collection")}
+                >
+                  {col.name.toLocaleUpperCase()}
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
@@ -2947,26 +2973,94 @@ export default function MusicModule({
           }
           filterReady={filterReady && !homeFilterPending}
         />
-      ) : tab === "collection" ? (
-        <CollectionBrowse
-          isAdmin={isAdmin}
-          view={collectionView}
-          onViewChange={setCollectionViewPersisted}
-          manageApiRef={collectionManageRef}
-          onInventoryChange={(hasItems, total) => {
-            setCollectionHasItems(hasItems);
-            if (typeof total === "number") {
-              setCachedCollectionPresence(total);
-            } else {
-              setCachedCollectionHasItems(hasItems);
-            }
-          }}
-          onClearModeChange={setCollectionClearMode}
-          onOpenArtist={(id) => openArtist(id, null, "collection")}
-          onOpenRelease={(bandId, releaseId, artist, title) =>
-            openCollectionRelease(bandId, releaseId, artist, title)
-          }
-        />
+      ) : tab === "collection" || tab === "merch" ? (
+        <>
+          <div
+            className="music-collections-pane"
+            hidden={tab !== "collection"}
+            aria-hidden={tab !== "collection"}
+          >
+            <CollectionBrowse
+              isAdmin={isAdmin}
+              view={collectionView}
+              onViewChange={setCollectionViewPersisted}
+              manageApiRef={collectionManageRef}
+              onInventoryChange={(hasItems, total) => {
+                setCollectionHasItems(hasItems);
+                if (typeof total === "number") {
+                  setCachedCollectionPresence(total);
+                } else {
+                  setCachedCollectionHasItems(hasItems);
+                }
+              }}
+              onClearModeChange={setCollectionClearMode}
+              onOpenArtist={(id) => openArtist(id, null, "collection")}
+              onOpenRelease={(bandId, releaseId, artist, title) =>
+                openCollectionRelease(bandId, releaseId, artist, title)
+              }
+            />
+          </div>
+          <div
+            className="music-collections-pane"
+            hidden={tab !== "merch"}
+            aria-hidden={tab !== "merch"}
+          >
+            <MerchBrowse
+              isAdmin={isAdmin}
+              manageApiRef={merchManageRef}
+              onOpenArtist={(id, name) =>
+                openArtist(
+                  id,
+                  {
+                    id,
+                    name: name || "Artist",
+                    photo_url: null,
+                    logo_url: null,
+                    logo_collapsed_url: null,
+                    icon_url: null,
+                    era_year: null,
+                    show_name_on_hover: true,
+                  },
+                  "merch"
+                )
+              }
+              onOpenShow={(item) => {
+                tourEntryRef.current = "merch";
+                setEntrySource("merch");
+                saveArtistEntryReferrer({
+                  source: "music",
+                  section: "tours",
+                  backLabel: "MERCH",
+                });
+                primeArtistShell(item.band_id, {
+                  id: item.band_id,
+                  name: item.band_name,
+                  photo_url: null,
+                  logo_url: item.logo_url ?? null,
+                  logo_collapsed_url: null,
+                  icon_url: null,
+                  era_year: null,
+                  show_name_on_hover: true,
+                });
+                onBand(item.band_id, "tours");
+                onTourNavigate?.({
+                  tourSlug: item.tour_slug,
+                  showSlug: item.show_slug,
+                  showTab: "overview",
+                });
+                pushArtistRoute({
+                  bandId: item.band_id,
+                  artistName: item.band_name,
+                  section: "tours",
+                  overviewTab: "about",
+                  tourSlug: item.tour_slug,
+                  showSlug: item.show_slug,
+                  showTab: "overview",
+                });
+              }}
+            />
+          </div>
+        </>
       ) : tab === "events" ? (
         <EventsBrowse
           filters={eventsFilters}
@@ -2990,61 +3084,6 @@ export default function MusicModule({
             onTourNavigate?.({
               tourSlug: ev.tour_slug,
               showSlug: ev.slug,
-              showTab: "overview",
-            });
-          }}
-        />
-      ) : tab === "merch" ? (
-        <MerchBrowse
-          isAdmin={isAdmin}
-          manageApiRef={merchManageRef}
-          onOpenArtist={(id, name) =>
-            openArtist(
-              id,
-              {
-                id,
-                name: name || "Artist",
-                photo_url: null,
-                logo_url: null,
-                logo_collapsed_url: null,
-                icon_url: null,
-                era_year: null,
-                show_name_on_hover: true,
-              },
-              "merch"
-            )
-          }
-          onOpenShow={(item) => {
-            tourEntryRef.current = "merch";
-            setEntrySource("merch");
-            saveArtistEntryReferrer({
-              source: "music",
-              section: "tours",
-              backLabel: "MERCH",
-            });
-            primeArtistShell(item.band_id, {
-              id: item.band_id,
-              name: item.band_name,
-              photo_url: null,
-              logo_url: item.logo_url ?? null,
-              logo_collapsed_url: null,
-              icon_url: null,
-              era_year: null,
-              show_name_on_hover: true,
-            });
-            onBand(item.band_id, "tours");
-            onTourNavigate?.({
-              tourSlug: item.tour_slug,
-              showSlug: item.show_slug,
-              showTab: "overview",
-            });
-            pushArtistRoute({
-              bandId: item.band_id,
-              artistName: item.band_name,
-              section: "tours",
-              overviewTab: "about",
-              tourSlug: item.tour_slug,
-              showSlug: item.show_slug,
               showTab: "overview",
             });
           }}
