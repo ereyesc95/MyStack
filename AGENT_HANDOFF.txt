@@ -114,7 +114,7 @@ Important variables:
   MYSTACK_ADMIN_PROFILE_PASSWORD  Default "admin" (profile manage only; immutable)
 
 Admin login (config.py defaults) — logo click:
-  admin         → profile-management modal (guest rename/avatar/wipe; no app session)
+  admin         → profile-admin mode on picker (reset guests; Exit Admin; no app session)
   mystack       → Admin app session, nsfw_unlocked=false (adult titles hidden in browse)
   mystacknsfw   → Admin app session + nsfw_unlocked=true
 
@@ -212,7 +212,7 @@ Routing:
 
 Profiles / admin:
   Hidden Admin (user_id=1) via logo: admin | mystack | mystacknsfw.
-  admin → /auth/admin-gate manage token + AdminProfilesManageModal (no app).
+  admin → /auth/admin-gate manage token → picker profile-admin mode (reset + always-on edit).
   Picker shows Guest 1–4; in-app Profiles grants Setup admin (never NSFW).
   NSFW unlock only for hidden Admin + mystacknsfw session.
   mystack password changeable only while NSFW-unlocked; mystacknsfw + admin immutable.
@@ -400,7 +400,8 @@ G. Earlier admin/setup (still in tree)
 
 I. Profiles (2026-12)
   Hidden Admin (id=1) via logo; Guest 1–4 picker (+ pencil self-edit);
-  logo passwords: admin → Manage profiles modal; mystack / mystacknsfw → app.
+  logo passwords: admin → picker profile-admin mode; mystack / mystacknsfw → app.
+  Profile-admin: Exit Admin replaces logo; reset icon left of edit; edit always visible.
   In-app Profiles: grant Setup admin + Public/Server URLs + mystack pw (NSFW only).
   Wipe guest resets cosmetics + activity (A+B); confirm “Reset {name} and its activity?…”.
   NSFW only mystacknsfw on hidden Admin; mystack editable only when NSFW unlocked.

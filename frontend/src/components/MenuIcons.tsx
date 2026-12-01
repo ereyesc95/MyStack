@@ -307,6 +307,18 @@ export function IconCheck({ className }: IconProps) {
   );
 }
 
+/** Circular arrow — reset / restore defaults. */
+export function IconReset({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M12 5V2L8 6l4 4V7c2.76 0 5 2.24 5 5a5 5 0 0 1-8.66 3.54l-1.42 1.42A7 7 0 0 0 19 12c0-3.87-3.13-7-7-7zm-5 2.46L5.12 8.88A7 7 0 0 0 5 12c0 3.87 3.13 7 7 7v3l4-4-4-4v3a5 5 0 0 1-5-5c0-.7.14-1.36.4-1.96z"
+      />
+    </svg>
+  );
+}
+
 export function IconTrophy({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" width="48" height="48" aria-hidden>

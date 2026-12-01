@@ -39,7 +39,8 @@ function prefersReducedMotion(): boolean {
 type Props = {
   onClose: () => void;
   children: ReactNode;
-  layer?: 1 | 2;
+  /** 1 = base, 2 = over another modal, 3 = over a stacked modal (e.g. confirm). */
+  layer?: 1 | 2 | 3;
 };
 
 /**
@@ -123,6 +124,10 @@ export default function ModalPortal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // Only the topmost open portal should handle Escape.
+      if (layer < 3 && document.querySelector(".modal-backdrop--stack-3")) {
+        return;
+      }
       if (
         layer === 1 &&
         document.querySelector(".modal-backdrop--stacked")
@@ -163,6 +168,7 @@ export default function ModalPortal({
     "modal-backdrop",
     "modal-backdrop--motion",
     layer === 2 ? "modal-backdrop--stacked" : "",
+    layer === 3 ? "modal-backdrop--stacked modal-backdrop--stack-3" : "",
     phase === "open" ? "is-visible" : "",
     phase === "exit" ? "is-leaving" : "",
   ]

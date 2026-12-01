@@ -1,9 +1,19 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { adminGate, fetchProfiles, selectProfile } from "../api";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import {
+  adminGate,
+  fetchProfiles,
+  selectProfile,
+  wipeProfileMgmtProfile,
+} from "../api";
 import { type ProfileUser } from "../auth";
 import AdminPasswordModal from "./AdminPasswordModal";
-import AdminProfilesManageModal from "./AdminProfilesManageModal";
-import { IconPencil } from "./MenuIcons";
+import ConfirmDialog from "./ConfirmDialog";
+import { IconPencil, IconReset } from "./MenuIcons";
 import MyStackWordmark from "./MyStackWordmark";
 import PlaylistBoot from "./PlaylistBoot";
 import ProfileAvatar, { ProfileWelcomeLogo } from "./ProfileAvatar";
@@ -21,6 +31,23 @@ type Props = {
   backProfileName?: string | null;
 };
 
+function clearGuestLocalPrefs(userId: number) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (
+        key.includes(`:${userId}`) ||
+        key.endsWith(`-${userId}`) ||
+        key.includes(`user:${userId}`) ||
+        key.startsWith(`${userId}:`)
+      ) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export default function ProfilePickerModal({
   onSelected,
   highlightUserId = null,
@@ -33,6 +60,9 @@ export default function ProfilePickerModal({
   const [adminPwOpen, setAdminPwOpen] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
   const [mgmtToken, setMgmtToken] = useState<string | null>(null);
+  const [wipeBusy, setWipeBusy] = useState(false);
+  const [wipeError, setWipeError] = useState<string | null>(null);
+  const [wipeTarget, setWipeTarget] = useState<ProfileUser | null>(null);
   const [editProfile, setEditProfile] = useState<ProfileUser | null>(null);
   // Negative delay locks logo + bg pulses to the same wall-clock phase.
   const [pulseDelay] = useState(() => {
@@ -40,6 +70,8 @@ export default function ProfilePickerModal({
       typeof performance !== "undefined" ? performance.now() : 0;
     return `${-(t % WELCOME_PULSE_MS)}ms`;
   });
+
+  const profileAdminMode = Boolean(mgmtToken);
 
   function loadProfiles() {
     setError(null);
@@ -89,6 +121,7 @@ export default function ProfilePickerModal({
       const res = await selectProfile(userId, password);
       if (!res.token) throw new Error("No session token returned");
       setAdminPwOpen(false);
+      setMgmtToken(null);
       onSelected(res, res.token);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -119,6 +152,7 @@ export default function ProfilePickerModal({
         ? { ...res.user, nsfw_unlocked: res.nsfw_unlocked, token: res.token }
         : null;
       if (!user) throw new Error("No admin profile returned");
+      setMgmtToken(null);
       onSelected(user, res.token);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -133,14 +167,21 @@ export default function ProfilePickerModal({
   }
 
   function handlePick(p: ProfileUser) {
-    if (busy !== null || adminBusy) return;
+    if (busy !== null || adminBusy || wipeBusy) return;
     pick(p.user_id);
   }
 
   function handleAdminLogoClick() {
-    if (busy !== null || adminBusy) return;
+    if (busy !== null || adminBusy || profileAdminMode) return;
     setError(null);
     setAdminPwOpen(true);
+  }
+
+  function exitProfileAdminMode() {
+    setMgmtToken(null);
+    setWipeTarget(null);
+    setWipeError(null);
+    setError(null);
   }
 
   function handleTileKey(e: KeyboardEvent, p: ProfileUser) {
@@ -159,12 +200,42 @@ export default function ProfilePickerModal({
     }
   }
 
+  async function confirmWipe() {
+    if (!wipeTarget || !mgmtToken) return;
+    setWipeBusy(true);
+    setWipeError(null);
+    try {
+      const wiped = await wipeProfileMgmtProfile(mgmtToken, wipeTarget.user_id);
+      clearGuestLocalPrefs(wipeTarget.user_id);
+      setProfiles((prev) =>
+        prev.map((p) =>
+          p.user_id === wiped.user_id
+            ? {
+                ...p,
+                username: wiped.username,
+                avatar: wiped.avatar ?? null,
+                is_admin: false,
+              }
+            : p
+        )
+      );
+      if (editProfile?.user_id === wipeTarget.user_id) {
+        setEditProfile(null);
+      }
+      setWipeTarget(null);
+    } catch (e) {
+      setWipeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWipeBusy(false);
+    }
+  }
+
   return (
     <>
       <div
         className={`modal-backdrop modal-backdrop--profiles${
           onBack ? " modal-backdrop--profiles-switch" : ""
-        }`}
+        }${profileAdminMode ? " is-profile-admin" : ""}`}
         style={
           {
             ["--welcome-pulse-delay" as string]: pulseDelay,
@@ -178,20 +249,31 @@ export default function ProfilePickerModal({
             onBack ? " profile-picker-brand--switch" : ""
           }`}
         >
-          <button
-            type="button"
-            className="profile-picker-brand__admin-hit"
-            onClick={handleAdminLogoClick}
-            disabled={busy !== null || adminBusy}
-            aria-label="Admin sign-in"
-            title="Admin sign-in"
-          >
-            <ProfileWelcomeLogo />
-            <MyStackWordmark
-              className="profile-picker-brand__wordmark"
-              height={26}
-            />
-          </button>
+          {profileAdminMode ? (
+            <button
+              type="button"
+              className="profile-picker-exit-admin"
+              onClick={exitProfileAdminMode}
+              disabled={busy !== null || wipeBusy}
+            >
+              Exit Admin
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="profile-picker-brand__admin-hit"
+              onClick={handleAdminLogoClick}
+              disabled={busy !== null || adminBusy}
+              aria-label="Admin sign-in"
+              title="Admin sign-in"
+            >
+              <ProfileWelcomeLogo />
+              <MyStackWordmark
+                className="profile-picker-brand__wordmark"
+                height={26}
+              />
+            </button>
+          )}
         </header>
 
         {onBack ? (
@@ -260,19 +342,38 @@ export default function ProfilePickerModal({
                     </div>
                     <span className="profile-picker-name-row">
                       <span className="profile-picker-name">{label}</span>
-                      <button
-                        type="button"
-                        className="profile-picker-edit"
-                        aria-label={`Edit ${label}`}
-                        disabled={busy !== null}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setEditProfile(p);
-                        }}
-                      >
-                        <IconPencil className="profile-picker-edit__icon" />
-                      </button>
+                      <span className="profile-picker-actions">
+                        {profileAdminMode ? (
+                          <button
+                            type="button"
+                            className="profile-picker-reset"
+                            aria-label={`Reset ${label}`}
+                            title="Reset profile"
+                            disabled={busy !== null || wipeBusy}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setWipeError(null);
+                              setWipeTarget(p);
+                            }}
+                          >
+                            <IconReset className="profile-picker-reset__icon" />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="profile-picker-edit"
+                          aria-label={`Edit ${label}`}
+                          disabled={busy !== null || wipeBusy}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setEditProfile(p);
+                          }}
+                        >
+                          <IconPencil className="profile-picker-edit__icon" />
+                        </button>
+                      </span>
                     </span>
                     {busy === p.user_id ? (
                       <span className="profile-picker-busy">…</span>
@@ -305,11 +406,18 @@ export default function ProfilePickerModal({
         />
       )}
 
-      {mgmtToken ? (
-        <AdminProfilesManageModal
-          token={mgmtToken}
-          onClose={() => setMgmtToken(null)}
-          onProfilesChanged={loadProfiles}
+      {wipeTarget ? (
+        <ConfirmDialog
+          title="Reset profile?"
+          message={`Reset ${wipeTarget.username} and its activity? This action cannot be undone.`}
+          confirmLabel="Reset"
+          destructive
+          hideCancel
+          busy={wipeBusy}
+          error={wipeError}
+          layer={2}
+          onConfirm={() => void confirmWipe()}
+          onClose={() => !wipeBusy && setWipeTarget(null)}
         />
       ) : null}
 

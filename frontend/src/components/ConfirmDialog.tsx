@@ -12,8 +12,8 @@ type Props = {
   onClose: () => void;
   /** Hide bottom cancel — close via × only (default false). */
   hideCancel?: boolean;
-  /** Modal stack layer (default 2). */
-  layer?: number;
+  /** Modal stack layer (default 2). Use 3 over an already-stacked modal. */
+  layer?: 1 | 2 | 3;
 };
 
 export default function ConfirmDialog(props: Props) {

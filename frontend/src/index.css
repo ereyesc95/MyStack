@@ -5905,6 +5905,10 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   z-index: 510;
 }
 
+.modal-backdrop--stack-3 {
+  z-index: 520;
+}
+
 /* Shared open/close motion — portal-managed uses --motion + is-visible/is-leaving. */
 .modal-backdrop.modal-backdrop--motion {
   opacity: 0;
@@ -6554,41 +6558,6 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   font-weight: 600;
 }
 
-.modal-panel--profile-mgmt {
-  width: min(92vw, 28rem);
-}
-
-.profile-mgmt__avatar-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.profile-mgmt__avatar {
-  width: 2.4rem;
-  height: 2.4rem;
-}
-
-.profile-mgmt__wipe {
-  align-self: flex-start;
-  margin-top: 0.15rem;
-  padding: 0.2rem 0.55rem;
-  font-size: 0.72rem;
-}
-
-.profile-mgmt__edit {
-  margin-top: 0.65rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid var(--border);
-}
-
-.profile-mgmt__photo-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
-}
-
 .modal-backdrop--profiles {
   background: var(--bg);
   backdrop-filter: none;
@@ -6692,12 +6661,13 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   border: none;
   background: transparent;
   color: inherit;
-  cursor: pointer;
+  cursor: default;
   border-radius: 0.35rem;
 }
 
-.profile-picker-brand__admin-hit:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+.profile-picker-brand__admin-hit:hover:not(:disabled),
+.profile-picker-brand__admin-hit:focus-visible {
+  background: transparent;
 }
 
 .profile-picker-brand__admin-hit:disabled {
@@ -6994,17 +6964,30 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Match avatar width so the pencil lines up with the photo’s right edge. */
+  /* Match avatar width; action icons overlay the right edge. */
   width: 6.75rem;
   max-width: 100%;
   min-width: 0;
+  min-height: 1.1rem;
 }
 
-.profile-picker-edit {
+.modal-backdrop--profiles.is-profile-admin .profile-picker-name-row {
+  width: 8.35rem;
+}
+
+.profile-picker-actions {
   position: absolute;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12rem;
+  flex-shrink: 0;
+}
+
+.profile-picker-edit,
+.profile-picker-reset {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7023,7 +7006,8 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   box-shadow: none;
 }
 
-.profile-picker-edit__icon {
+.profile-picker-edit__icon,
+.profile-picker-reset__icon {
   width: 0.85rem;
   height: 0.85rem;
   display: block;
@@ -7046,9 +7030,45 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   }
 }
 
+.modal-backdrop--profiles.is-profile-admin .profile-picker-edit,
+.modal-backdrop--profiles.is-profile-admin .profile-picker-reset {
+  opacity: 1;
+}
+
 .profile-picker-edit:hover,
 .profile-picker-edit:focus-visible {
   color: var(--text);
+}
+
+.profile-picker-reset:hover,
+.profile-picker-reset:focus-visible {
+  color: #f87171;
+}
+
+.profile-picker-exit-admin {
+  pointer-events: auto;
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.profile-picker-exit-admin:hover:not(:disabled),
+.profile-picker-exit-admin:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+}
+
+.profile-picker-exit-admin:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .profile-avatar {
