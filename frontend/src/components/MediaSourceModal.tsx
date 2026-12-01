@@ -215,7 +215,7 @@ export default function MediaSourceModal({
                   <input
                     value={manualPath}
                     onChange={(e) => setManualPath(e.target.value)}
-                    placeholder={suggestedParent || "C:\\Users\\you\\Documents"}
+                    placeholder="Insert path"
                     disabled={busy}
                     onKeyDown={(e) =>
                       e.key === "Enter" && void handleCreateAtParent(manualPath)
@@ -251,7 +251,7 @@ export default function MediaSourceModal({
                   <input
                     value={manualPath}
                     onChange={(e) => setManualPath(e.target.value)}
-                    placeholder="C:\Media"
+                    placeholder="Insert path"
                     disabled={busy}
                     onKeyDown={(e) =>
                       e.key === "Enter" && void handleManualExisting()

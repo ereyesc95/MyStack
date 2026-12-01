@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchAdminSecurity,
-  renameGuestProfile,
   saveAdminPasswords,
   saveAppUrls,
+  setGuestAdminAccess,
   type AdminSecurityPayload,
 } from "../api";
+import { IconCheck } from "./MenuIcons";
 import ModalPortal, { useModalClose } from "./ModalPortal";
 
 type Props = {
@@ -20,6 +21,29 @@ export default function AdminAppSettingsModal({ onClose }: Props) {
   );
 }
 
+function CheckSaveButton({
+  disabled,
+  onClick,
+  label,
+}: {
+  disabled?: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="admin-app__check-btn"
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      <IconCheck className="admin-app__check-icon" />
+    </button>
+  );
+}
+
 function AdminAppSettingsPanel({ onClose }: Props) {
   const requestClose = useModalClose(onClose);
   const [data, setData] = useState<AdminSecurityPayload | null>(null);
@@ -31,7 +55,6 @@ function AdminAppSettingsPanel({ onClose }: Props) {
   const [adminPw, setAdminPw] = useState("");
   const [publicUrl, setPublicUrl] = useState("");
   const [mediaServerUrl, setMediaServerUrl] = useState("");
-  const [guestNames, setGuestNames] = useState<Record<number, string>>({});
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -41,11 +64,6 @@ function AdminAppSettingsPanel({ onClose }: Props) {
       setData(res);
       setPublicUrl(res.public_url || "");
       setMediaServerUrl(res.media_server_url || "");
-      const names: Record<number, string> = {};
-      for (const p of res.profiles) {
-        if (!p.is_admin) names[p.user_id] = p.username;
-      }
-      setGuestNames(names);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -57,7 +75,7 @@ function AdminAppSettingsPanel({ onClose }: Props) {
     void reload();
   }, [reload]);
 
-  async function handleSavePasswords() {
+  async function handleSavePassword() {
     setBusy(true);
     setError(null);
     setStatus(null);
@@ -77,16 +95,13 @@ function AdminAppSettingsPanel({ onClose }: Props) {
     }
   }
 
-  async function handleSaveUrls() {
+  async function handleSavePublicUrl() {
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      await saveAppUrls({
-        public_url: publicUrl,
-        media_server_url: mediaServerUrl,
-      });
-      setStatus("App URLs saved.");
+      await saveAppUrls({ public_url: publicUrl });
+      setStatus("Public URL saved.");
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -95,18 +110,13 @@ function AdminAppSettingsPanel({ onClose }: Props) {
     }
   }
 
-  async function handleRenameGuest(userId: number) {
-    const name = (guestNames[userId] || "").trim();
-    if (!name) {
-      setError("Guest name cannot be empty.");
-      return;
-    }
+  async function handleSaveServerUrl() {
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      await renameGuestProfile(userId, name);
-      setStatus("Profile name updated.");
+      await saveAppUrls({ media_server_url: mediaServerUrl });
+      setStatus("Server URL saved.");
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -114,6 +124,24 @@ function AdminAppSettingsPanel({ onClose }: Props) {
       setBusy(false);
     }
   }
+
+  async function handleToggleAdmin(userId: number, enabled: boolean) {
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      await setGuestAdminAccess(userId, enabled);
+      setStatus(enabled ? "Admin access granted." : "Admin access removed.");
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canEditPassword = Boolean(data?.can_edit_admin_password);
+  const canGrantAdmin = Boolean(data?.can_grant_admin);
 
   return (
     <div
@@ -138,108 +166,104 @@ function AdminAppSettingsPanel({ onClose }: Props) {
 
       <section className="admin-app__section">
         <h4>Profiles</h4>
-        <p className="muted">Rename guest profiles. Admin name stays fixed.</p>
-        <ul className="admin-app__profiles">
+        <p className="muted admin-app__lead">
+          {canGrantAdmin
+            ? "Grant Setup admin to guests (never NSFW)."
+            : "Guest Setup access."}
+        </p>
+        <ul className="admin-app__profiles admin-app__profiles--grid">
           {(data?.profiles || []).map((p) => (
-            <li key={p.user_id} className="admin-app__profile-row">
-              {p.is_admin ? (
-                <>
-                  <strong>{p.username}</strong>
-                  <span className="muted">Admin</span>
-                </>
-              ) : (
-                <>
+            <li key={p.user_id} className="admin-app__profile-cell">
+              <strong className="admin-app__profile-name">{p.username}</strong>
+              {canGrantAdmin ? (
+                <label className="admin-app__grant">
                   <input
-                    type="text"
-                    value={guestNames[p.user_id] ?? p.username}
+                    type="checkbox"
+                    checked={Boolean(p.is_admin)}
+                    disabled={busy}
                     onChange={(e) =>
-                      setGuestNames((prev) => ({
-                        ...prev,
-                        [p.user_id]: e.target.value,
-                      }))
+                      void handleToggleAdmin(p.user_id, e.target.checked)
                     }
-                    disabled={busy}
-                    maxLength={40}
                   />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => void handleRenameGuest(p.user_id)}
-                  >
-                    Save
-                  </button>
-                </>
+                  <span>Admin access</span>
+                </label>
+              ) : p.is_admin ? (
+                <span className="muted admin-app__grant-hint">Admin access</span>
+              ) : (
+                <span className="muted admin-app__grant-hint">Guest</span>
               )}
             </li>
           ))}
         </ul>
       </section>
 
-      <section className="admin-app__section">
-        <h4>Admin password</h4>
-        <p className="muted">
-          {data?.admin_password_custom
-            ? "A custom password is set."
-            : "Using the default password."}
-        </p>
-        <div className="admin-app__inline-row">
-          <label className="admin-app__field admin-app__field--grow">
-            <span>New password</span>
+      {canEditPassword ? (
+        <section className="admin-app__section">
+          <h4>Admin password</h4>
+          <div className="admin-app__inline-row">
             <input
               type="password"
+              className="admin-app__password-input"
               autoComplete="new-password"
               value={adminPw}
               onChange={(e) => setAdminPw(e.target.value)}
               disabled={busy}
-              placeholder="New admin password"
+              placeholder="New mystack password"
               onKeyDown={(e) =>
-                e.key === "Enter" && void handleSavePasswords()
+                e.key === "Enter" && void handleSavePassword()
               }
             />
-          </label>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => void handleSavePasswords()}
-            disabled={busy}
-          >
-            Save
-          </button>
-        </div>
-      </section>
+            <CheckSaveButton
+              disabled={busy}
+              label="Save password"
+              onClick={() => void handleSavePassword()}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section className="admin-app__section">
         <h4>App URLs</h4>
-        <p className="muted">Used for remote access and streaming.</p>
-        <label className="admin-app__field">
+        <label className="admin-app__field admin-app__field--row">
           <span>Public URL</span>
-          <input
-            type="url"
-            value={publicUrl}
-            onChange={(e) => setPublicUrl(e.target.value)}
-            disabled={busy}
-            placeholder="https://mystack.example.com"
-          />
+          <div className="admin-app__inline-row">
+            <input
+              type="url"
+              value={publicUrl}
+              onChange={(e) => setPublicUrl(e.target.value)}
+              disabled={busy}
+              placeholder="https://mystack.example.com"
+              onKeyDown={(e) =>
+                e.key === "Enter" && void handleSavePublicUrl()
+              }
+            />
+            <CheckSaveButton
+              disabled={busy}
+              label="Save Public URL"
+              onClick={() => void handleSavePublicUrl()}
+            />
+          </div>
         </label>
-        <label className="admin-app__field">
-          <span>Media server URL</span>
-          <input
-            type="url"
-            value={mediaServerUrl}
-            onChange={(e) => setMediaServerUrl(e.target.value)}
-            disabled={busy}
-            placeholder="http://127.0.0.1:8887"
-          />
+        <label className="admin-app__field admin-app__field--row">
+          <span>Server URL</span>
+          <div className="admin-app__inline-row">
+            <input
+              type="url"
+              value={mediaServerUrl}
+              onChange={(e) => setMediaServerUrl(e.target.value)}
+              disabled={busy}
+              placeholder="http://127.0.0.1:8887"
+              onKeyDown={(e) =>
+                e.key === "Enter" && void handleSaveServerUrl()
+              }
+            />
+            <CheckSaveButton
+              disabled={busy}
+              label="Save Server URL"
+              onClick={() => void handleSaveServerUrl()}
+            />
+          </div>
         </label>
-        <button
-          type="button"
-          className="btn btn--primary admin-app__section-btn"
-          onClick={() => void handleSaveUrls()}
-          disabled={busy}
-        >
-          Save URLs
-        </button>
       </section>
     </div>
   );

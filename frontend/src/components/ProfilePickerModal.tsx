@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { fetchProfiles, selectProfile } from "../api";
-import type { ProfileUser } from "../auth";
+import { adminGate, fetchProfiles, selectProfile } from "../api";
+import { type ProfileUser } from "../auth";
 import AdminPasswordModal from "./AdminPasswordModal";
+import AdminProfilesManageModal from "./AdminProfilesManageModal";
 import { IconPencil } from "./MenuIcons";
 import MyStackWordmark from "./MyStackWordmark";
 import PlaylistBoot from "./PlaylistBoot";
@@ -30,6 +31,8 @@ export default function ProfilePickerModal({
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adminPwOpen, setAdminPwOpen] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [mgmtToken, setMgmtToken] = useState<string | null>(null);
   const [editProfile, setEditProfile] = useState<ProfileUser | null>(null);
   // Negative delay locks logo + bg pulses to the same wall-clock phase.
   const [pulseDelay] = useState(() => {
@@ -89,7 +92,7 @@ export default function ProfilePickerModal({
       onSelected(res, res.token);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (userId === 1 && msg.toLowerCase().includes("password")) {
+      if (password && msg.toLowerCase().includes("password")) {
         setError("Incorrect admin password");
       } else {
         setError(msg);
@@ -99,14 +102,45 @@ export default function ProfilePickerModal({
     }
   }
 
-  function handlePick(p: ProfileUser) {
-    if (busy !== null) return;
-    if (p.is_admin) {
-      setError(null);
-      setAdminPwOpen(true);
-      return;
+  async function handleAdminPassword(password: string) {
+    setAdminBusy(true);
+    setError(null);
+    try {
+      const res = await adminGate(password);
+      setAdminPwOpen(false);
+      if (res.mode === "manage") {
+        setMgmtToken(res.token);
+        return;
+      }
+      if (!res.user?.token && !res.token) {
+        throw new Error("No session token returned");
+      }
+      const user = res.user
+        ? { ...res.user, nsfw_unlocked: res.nsfw_unlocked, token: res.token }
+        : null;
+      if (!user) throw new Error("No admin profile returned");
+      onSelected(user, res.token);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(
+        msg.toLowerCase().includes("password")
+          ? "Incorrect admin password"
+          : msg
+      );
+    } finally {
+      setAdminBusy(false);
     }
+  }
+
+  function handlePick(p: ProfileUser) {
+    if (busy !== null || adminBusy) return;
     pick(p.user_id);
+  }
+
+  function handleAdminLogoClick() {
+    if (busy !== null || adminBusy) return;
+    setError(null);
+    setAdminPwOpen(true);
   }
 
   function handleTileKey(e: KeyboardEvent, p: ProfileUser) {
@@ -144,8 +178,20 @@ export default function ProfilePickerModal({
             onBack ? " profile-picker-brand--switch" : ""
           }`}
         >
-          <ProfileWelcomeLogo />
-          <MyStackWordmark className="profile-picker-brand__wordmark" height={26} />
+          <button
+            type="button"
+            className="profile-picker-brand__admin-hit"
+            onClick={handleAdminLogoClick}
+            disabled={busy !== null || adminBusy}
+            aria-label="Admin sign-in"
+            title="Admin sign-in"
+          >
+            <ProfileWelcomeLogo />
+            <MyStackWordmark
+              className="profile-picker-brand__wordmark"
+              height={26}
+            />
+          </button>
         </header>
 
         {onBack ? (
@@ -183,10 +229,8 @@ export default function ProfilePickerModal({
 
         <div className="profile-picker-stage">
           <ul className="profile-picker-list">
-            {[...profiles]
-              .sort((a, b) => Number(a.is_admin) - Number(b.is_admin))
-              .map((p, i) => {
-              const label = p.is_admin ? "Admin" : p.username;
+            {profiles.map((p, i) => {
+              const label = p.username;
               return (
                 <li
                   key={p.user_id}
@@ -210,7 +254,7 @@ export default function ProfilePickerModal({
                         userId={p.user_id}
                         name={label}
                         avatar={p.avatar}
-                        isAdmin={p.is_admin}
+                        isAdmin={false}
                         className="profile-picker-avatar"
                       />
                     </div>
@@ -250,21 +294,29 @@ export default function ProfilePickerModal({
 
       {adminPwOpen && (
         <AdminPasswordModal
-          busy={busy === 1}
+          busy={adminBusy}
           error={error}
           layer={2}
           onCancel={() => {
             setAdminPwOpen(false);
             setError(null);
           }}
-          onSubmit={(password) => pick(1, password)}
+          onSubmit={(password) => void handleAdminPassword(password)}
         />
       )}
+
+      {mgmtToken ? (
+        <AdminProfilesManageModal
+          token={mgmtToken}
+          onClose={() => setMgmtToken(null)}
+          onProfilesChanged={loadProfiles}
+        />
+      ) : null}
 
       {editProfile && (
         <ProfileEditModal
           profile={editProfile}
-          lockName={Boolean(editProfile.is_admin)}
+          lockName={false}
           onClose={() => setEditProfile(null)}
           onSaved={handleProfileSaved}
         />

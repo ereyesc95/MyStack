@@ -9,19 +9,25 @@ from app import crud
 from app.auth_session import create_session, resolve_session, revoke_session, session_nsfw_unlocked
 from app.config import settings
 from app.database import get_db
-from app.deps import _bearer_token, get_current_user
+from app.deps import _bearer_token, get_current_user, require_profile_mgmt
 from app.models import User
 from app.paths import DATA_DIR, ensure_data_dir
+from app.profile_wipe import wipe_guest_profile
 from app.profiles import (
     ADMIN_DISPLAY_NAME,
     ADMIN_USER_ID,
     get_profile_user,
     is_admin_role,
+    is_guest_slot,
+    is_primary_admin,
+    list_guest_profiles,
     list_profiles,
     profile_display_name,
     slot_default_name,
 )
 from app.schemas import (
+    AdminGateRequest,
+    AdminGateResponse,
     LoginRequest,
     LoginResponse,
     ProfileOut,
@@ -83,6 +89,7 @@ def _user_out(user: User) -> LoginResponse:
         username=profile_display_name(user, default),
         role_id=user.usr_role_id,
         is_admin=is_admin_role(user.usr_role_id),
+        is_primary_admin=is_primary_admin(user.usr_id),
         avatar=avatar,
     )
 
@@ -112,6 +119,10 @@ def _require_admin_password(password: str | None) -> None:
     allowed = {settings.admin_password, settings.admin_nsfw_password}
     if pwd not in allowed:
         raise HTTPException(403, "Incorrect admin password")
+
+
+def _profile_mgmt_password() -> str:
+    return (settings.admin_profile_password or "admin").strip()
 
 
 def _apply_profile_update(
@@ -154,7 +165,41 @@ async def _save_avatar_upload(user: User, file: UploadFile) -> None:
 
 @router.get("/profiles", response_model=list[ProfileOut])
 def profiles(db: Session = Depends(get_db)):
-    return list_profiles(db)
+    """Picker tiles: Guest 1–4 only (hidden Admin is logo-login)."""
+    return list_profiles(db, picker=True)
+
+
+@router.post("/admin-gate", response_model=AdminGateResponse)
+def admin_gate(body: AdminGateRequest, db: Session = Depends(get_db)):
+    """Logo password: admin → profile manage; mystack / mystacknsfw → app session."""
+    pwd = (body.password or "").strip()
+    user = get_profile_user(db, ADMIN_USER_ID)
+    if not user:
+        raise HTTPException(404, "Admin profile not found")
+    if pwd == _profile_mgmt_password():
+        token = create_session(user.usr_id, profile_mgmt_only=True)
+        return AdminGateResponse(mode="manage", token=token, nsfw_unlocked=False)
+    if pwd == settings.admin_password:
+        token = create_session(user.usr_id, nsfw_unlocked=False)
+        return AdminGateResponse(
+            mode="app",
+            token=token,
+            nsfw_unlocked=False,
+            user=_user_out(user).model_copy(
+                update={"token": token, "nsfw_unlocked": False}
+            ),
+        )
+    if pwd == settings.admin_nsfw_password:
+        token = create_session(user.usr_id, nsfw_unlocked=True)
+        return AdminGateResponse(
+            mode="app",
+            token=token,
+            nsfw_unlocked=True,
+            user=_user_out(user).model_copy(
+                update={"token": token, "nsfw_unlocked": True}
+            ),
+        )
+    raise HTTPException(403, "Incorrect admin password")
 
 
 @router.post("/profile", response_model=LoginResponse)
@@ -164,6 +209,10 @@ def select_profile(body: SelectProfileRequest, db: Session = Depends(get_db)):
         raise HTTPException(404, "Profile not found")
     if user.usr_id == ADMIN_USER_ID:
         pwd = (body.password or "").strip()
+        if pwd == _profile_mgmt_password():
+            raise HTTPException(
+                403, "Use logo sign-in for profile management"
+            )
         allowed = {settings.admin_password, settings.admin_nsfw_password}
         if pwd not in allowed:
             raise HTTPException(403, "Incorrect admin password")
@@ -172,8 +221,78 @@ def select_profile(body: SelectProfileRequest, db: Session = Depends(get_db)):
         return _user_out(user).model_copy(
             update={"token": token, "nsfw_unlocked": nsfw}
         )
+    # Elevated guests never unlock NSFW — only hidden Admin + mystacknsfw.
     token = create_session(user.usr_id, nsfw_unlocked=False)
     return _user_out(user).model_copy(update={"token": token, "nsfw_unlocked": False})
+
+
+@router.get("/profile-mgmt/profiles", response_model=list[ProfileOut])
+def profile_mgmt_list(
+    db: Session = Depends(get_db),
+    _mgmt: User = Depends(require_profile_mgmt),
+):
+    return list_guest_profiles(db)
+
+
+@router.patch("/profile-mgmt/profiles/{user_id}", response_model=ProfileOut)
+def profile_mgmt_update(
+    user_id: int,
+    body: UpdateProfileRequest,
+    db: Session = Depends(get_db),
+    _mgmt: User = Depends(require_profile_mgmt),
+):
+    if not is_guest_slot(user_id):
+        raise HTTPException(400, "Only guest profiles can be edited here")
+    user = get_profile_user(db, user_id)
+    if not user:
+        raise HTTPException(404, "Profile not found")
+    fields = body.model_dump(exclude_unset=True)
+    _apply_profile_update(
+        user,
+        display_name=fields.get("display_name"),
+        avatar=fields.get("avatar"),
+        set_avatar="avatar" in fields,
+    )
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+@router.post("/profile-mgmt/profiles/{user_id}/avatar", response_model=ProfileOut)
+async def profile_mgmt_avatar(
+    user_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _mgmt: User = Depends(require_profile_mgmt),
+):
+    if not is_guest_slot(user_id):
+        raise HTTPException(400, "Only guest profiles can be edited here")
+    user = get_profile_user(db, user_id)
+    if not user:
+        raise HTTPException(404, "Profile not found")
+    await _save_avatar_upload(user, file)
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+@router.post("/profile-mgmt/profiles/{user_id}/wipe", response_model=ProfileOut)
+def profile_mgmt_wipe(
+    user_id: int,
+    db: Session = Depends(get_db),
+    _mgmt: User = Depends(require_profile_mgmt),
+):
+    try:
+        wiped = wipe_guest_profile(db, user_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return ProfileOut(
+        user_id=wiped["user_id"],
+        username=wiped["username"],
+        is_admin=False,
+        is_primary_admin=False,
+        avatar=None,
+    )
 
 
 @router.patch("/profiles/{user_id}", response_model=LoginResponse)

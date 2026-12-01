@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { openLocalMediaFile } from "../api";
 import {
   clearNowPlaying,
@@ -56,14 +56,65 @@ async function fallbackOpen(req: LocalVideoRequest): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+function requestElementFullscreen(el: HTMLElement): Promise<void> {
+  const anyEl = el as HTMLElement & {
+    webkitRequestFullscreen?: () => void;
+    msRequestFullscreen?: () => void;
+  };
+  try {
+    if (typeof el.requestFullscreen === "function") {
+      return el.requestFullscreen();
+    }
+    if (typeof anyEl.webkitRequestFullscreen === "function") {
+      anyEl.webkitRequestFullscreen();
+      return Promise.resolve();
+    }
+    if (typeof anyEl.msRequestFullscreen === "function") {
+      anyEl.msRequestFullscreen();
+      return Promise.resolve();
+    }
+  } catch {
+    /* unsupported / blocked */
+  }
+  return Promise.resolve();
+}
+
+function exitDocumentFullscreen(): void {
+  const doc = document as Document & {
+    webkitExitFullscreen?: () => void;
+    webkitFullscreenElement?: Element | null;
+    msExitFullscreen?: () => void;
+    msFullscreenElement?: Element | null;
+  };
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      void document.exitFullscreen().catch(() => {});
+      return;
+    }
+    if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen();
+      return;
+    }
+    if (doc.msFullscreenElement && doc.msExitFullscreen) {
+      doc.msExitFullscreen();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * Shared fullscreen player for library files, remote http(s), and YouTube.
  * Media Session metadata for file playback; unplayable files fall back to OS.
+ * Requests browser fullscreen on open when the browser allows it.
  */
 export default function LocalVideoPlayerHost() {
   const [req, setReq] = useState<LocalVideoRequest | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const reqRef = useRef<LocalVideoRequest | null>(null);
+  const wasOpenRef = useRef(false);
+  const fullscreenTriedRef = useRef(false);
   const fallbackBusy = useRef(false);
   reqRef.current = req;
 
@@ -80,6 +131,30 @@ export default function LocalVideoPlayerHost() {
     setLocalVideoOpen(Boolean(req));
     return () => setLocalVideoOpen(false);
   }, [req]);
+
+  useLayoutEffect(() => {
+    if (!req) {
+      if (wasOpenRef.current) exitDocumentFullscreen();
+      wasOpenRef.current = false;
+      fullscreenTriedRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (!justOpened) return;
+    const el = rootRef.current;
+    if (!el) return;
+    fullscreenTriedRef.current = true;
+    void requestElementFullscreen(el).catch(() => {});
+  }, [req]);
+
+  const tryFullscreenAgain = () => {
+    const el = rootRef.current;
+    if (!el || document.fullscreenElement) return;
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (doc.webkitFullscreenElement) return;
+    void requestElementFullscreen(el).catch(() => {});
+  };
 
   useEffect(() => {
     if (!req) {
@@ -135,12 +210,16 @@ export default function LocalVideoPlayerHost() {
     });
   };
 
-  const close = () => setReq(null);
+  const close = () => {
+    exitDocumentFullscreen();
+    setReq(null);
+  };
 
   const handleMediaError = () => {
     if (fallbackBusy.current || !reqRef.current) return;
     fallbackBusy.current = true;
     const current = reqRef.current;
+    exitDocumentFullscreen();
     void fallbackOpen(current).finally(() => {
       setReq(null);
     });
@@ -149,6 +228,7 @@ export default function LocalVideoPlayerHost() {
   return (
     <ModalPortal onClose={close}>
       <div
+        ref={rootRef}
         className="local-video-player"
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -186,7 +266,7 @@ export default function LocalVideoPlayerHost() {
             className="local-video-player__embed"
             src={embed}
             title={req.title || "YouTube video"}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
@@ -219,6 +299,7 @@ export default function LocalVideoPlayerHost() {
             controls
             autoPlay
             playsInline
+            onPlaying={tryFullscreenAgain}
             onError={handleMediaError}
           />
         )}

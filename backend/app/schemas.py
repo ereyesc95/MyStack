@@ -135,6 +135,8 @@ class LoginResponse(BaseModel):
     username: str
     role_id: int | None = None
     is_admin: bool = False
+    """True only for the hidden Admin slot (logo login)."""
+    is_primary_admin: bool = False
     nsfw_unlocked: bool = False
     avatar: str | None = None
     token: str | None = None
@@ -145,12 +147,26 @@ class ProfileOut(BaseModel):
     username: str
     role_id: int | None = None
     is_admin: bool = False
+    is_primary_admin: bool = False
     avatar: str | None = None
 
 
 class SelectProfileRequest(BaseModel):
     user_id: int
     password: str | None = None
+
+
+class AdminGateRequest(BaseModel):
+    password: str
+
+
+class AdminGateResponse(BaseModel):
+    """Logo password result: manage (capped) or full app session."""
+
+    mode: str  # "manage" | "app"
+    token: str
+    nsfw_unlocked: bool = False
+    user: LoginResponse | None = None
 
 
 class UpdateProfileRequest(BaseModel):

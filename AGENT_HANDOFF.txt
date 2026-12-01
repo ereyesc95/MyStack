@@ -109,12 +109,14 @@ Important variables:
   MYSTACK_SETLISTFM_API_KEY
   MYSTACK_SPOTIFY_CLIENT_ID / SECRET / REDIRECT_URI
   MYSTACK_PUBLIC_URL          OAuth return when UI/API hosts differ
-  MYSTACK_ADMIN_PASSWORD      Default "mystack"
-  MYSTACK_ADMIN_NSFW_PASSWORD Default "mystacknsfw"
+  MYSTACK_ADMIN_PASSWORD          Default "mystack"
+  MYSTACK_ADMIN_NSFW_PASSWORD     Default "mystacknsfw"
+  MYSTACK_ADMIN_PROFILE_PASSWORD  Default "admin" (profile manage only; immutable)
 
-Admin login (config.py defaults):
-  mystack      → admin writes OK, nsfw_unlocked=false (adult titles hidden in browse)
-  mystacknsfw  → admin + nsfw_unlocked=true
+Admin login (config.py defaults) — logo click:
+  admin         → profile-management modal (guest rename/avatar/wipe; no app session)
+  mystack       → Admin app session, nsfw_unlocked=false (adult titles hidden in browse)
+  mystacknsfw   → Admin app session + nsfw_unlocked=true
 
 Media root can also be set in-app (Setup / Settings) and is persisted; that overrides
 env on startup (user_settings.apply_saved_media_root).
@@ -209,8 +211,11 @@ Routing:
   when coming from Games hub) while About art follows artwork home.
 
 Profiles / admin:
-  Multi-profile; admin password gates write tools.
-  NSFW unlock is a session flag from admin_nsfw_password.
+  Hidden Admin (user_id=1) via logo: admin | mystack | mystacknsfw.
+  admin → /auth/admin-gate manage token + AdminProfilesManageModal (no app).
+  Picker shows Guest 1–4; in-app Profiles grants Setup admin (never NSFW).
+  NSFW unlock only for hidden Admin + mystacknsfw session.
+  mystack password changeable only while NSFW-unlocked; mystacknsfw + admin immutable.
 
 Playback:
   Mini audio player; Setup toggle Play videos locally (OS player) vs
@@ -393,11 +398,19 @@ G. Earlier admin/setup (still in tree)
   Admin Setup provider, API credentials modal/export, play_videos_locally +
   /api/media/open-local, Manage Catalog movie nest wording.
 
+I. Profiles (2026-12)
+  Hidden Admin (id=1) via logo; Guest 1–4 picker (+ pencil self-edit);
+  logo passwords: admin → Manage profiles modal; mystack / mystacknsfw → app.
+  In-app Profiles: grant Setup admin + Public/Server URLs + mystack pw (NSFW only).
+  Wipe guest resets cosmetics + activity (A+B); confirm “Reset {name} and its activity?…”.
+  NSFW only mystacknsfw on hidden Admin; mystack editable only when NSFW unlocked.
+
 H. In-app video overlay (2026-12)
   Setup: Play videos locally (OS) vs Play videos in app (LocalVideoPlayerHost).
   openCatalogVideo / openTrackVideo → overlay for files + YouTube embed;
   episode / openings-endings / music-video prev-next; decode fail → OS;
   global music pauses on any video open. Phone forces in-app path.
+  On open, request browser fullscreen when the gesture/API allows (silent fail).
 
 
 ================================================================================

@@ -83,7 +83,8 @@ async function request<T>(
   let res: Response;
   const headers = new Headers(init?.headers);
   for (const [k, v] of Object.entries(authHeaders())) {
-    headers.set(k, v);
+    // Explicit Authorization (e.g. profile-mgmt token) wins over stored session.
+    if (!headers.has(k)) headers.set(k, v);
   }
   try {
     res = await fetch(url, { ...init, headers, signal: controller.signal });
@@ -198,6 +199,72 @@ export async function selectProfile(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id: userId, password: password ?? null }),
+  });
+}
+
+export type AdminGateResult = {
+  mode: "manage" | "app";
+  token: string;
+  nsfw_unlocked: boolean;
+  user?: ProfileUser | null;
+};
+
+export async function adminGate(password: string): Promise<AdminGateResult> {
+  return request(`${API}/auth/admin-gate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+}
+
+function mgmtHeaders(token: string): HeadersInit {
+  return {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  };
+}
+
+export async function fetchProfileMgmtProfiles(
+  token: string
+): Promise<ProfileUser[]> {
+  return request(`${API}/auth/profile-mgmt/profiles`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function updateProfileMgmtProfile(
+  token: string,
+  userId: number,
+  body: { display_name?: string; avatar?: string | null }
+): Promise<ProfileUser> {
+  return request(`${API}/auth/profile-mgmt/profiles/${userId}`, {
+    method: "PATCH",
+    headers: mgmtHeaders(token),
+    body: JSON.stringify(body),
+  });
+}
+
+export async function uploadProfileMgmtAvatar(
+  token: string,
+  userId: number,
+  file: File
+): Promise<ProfileUser> {
+  const form = new FormData();
+  form.append("file", file);
+  return request(`${API}/auth/profile-mgmt/profiles/${userId}/avatar`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+}
+
+export async function wipeProfileMgmtProfile(
+  token: string,
+  userId: number
+): Promise<ProfileUser> {
+  return request(`${API}/auth/profile-mgmt/profiles/${userId}/wipe`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
   });
 }
 
@@ -2787,6 +2854,8 @@ export type AdminSecurityPayload = {
   }>;
   admin_password_custom: boolean;
   admin_nsfw_password_custom: boolean;
+  can_edit_admin_password?: boolean;
+  can_grant_admin?: boolean;
   public_url: string;
   media_server_url: string;
 };
@@ -2797,7 +2866,6 @@ export async function fetchAdminSecurity(): Promise<AdminSecurityPayload> {
 
 export async function saveAdminPasswords(body: {
   admin_password?: string | null;
-  admin_nsfw_password?: string | null;
 }): Promise<{
   admin_password_set: boolean;
   admin_nsfw_password_set: boolean;
@@ -2806,6 +2874,17 @@ export async function saveAdminPasswords(body: {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export async function setGuestAdminAccess(
+  userId: number,
+  enabled: boolean
+): Promise<{ user_id: number; username: string; is_admin: boolean }> {
+  return request(`${API}/settings/profiles/${userId}/admin-access`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
   });
 }
 

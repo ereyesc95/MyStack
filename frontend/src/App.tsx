@@ -833,6 +833,8 @@ export default function App() {
 
 
   const isAdmin = profile?.is_admin === true;
+  const isPrimaryAdmin =
+    profile?.is_primary_admin === true || profile?.user_id === 1;
   const profileReady = profile != null && profile !== undefined;
   const showProfilePicker = profile === null || switchingProfile;
 
@@ -864,7 +866,7 @@ export default function App() {
       profileName={profile?.username}
       onSwitchProfile={handleSwitchProfile}
       onEditProfile={
-        profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+        profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
       }
     />
   );
@@ -984,9 +986,7 @@ export default function App() {
     <div className={`app ${view.kind === "hub" ? "app--hub" : "app--module-view"}`}>
 
       {booting && (
-        <div className="app-boot" role="status" aria-live="polite">
-          <p className="app-boot__label">Loading MyStack…</p>
-        </div>
+        <div className="app-boot" role="status" aria-live="polite" aria-busy="true" />
       )}
 
       {showProfilePicker && (
@@ -1015,7 +1015,7 @@ export default function App() {
       {editProfileOpen && profile && (
         <ProfileEditModal
           profile={profile}
-          lockName={Boolean(isAdmin)}
+          lockName={Boolean(isPrimaryAdmin)}
           onClose={() => setEditProfileOpen(false)}
           onSaved={(user) => {
             handleProfileUpdated(user);
@@ -1399,7 +1399,7 @@ export default function App() {
             userId={profile?.user_id}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             onBackToSeries={(franchiseId, subseriesId, restore) => {
               // Empty franchiseId → Series home/catalog (artist opened from a music-linked card).
@@ -1637,7 +1637,7 @@ export default function App() {
             {...adminSetupMenuProps}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             onBack={backFromUniverse}
             backLabel={
@@ -1815,7 +1815,7 @@ export default function App() {
             userId={profile?.user_id}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             franchiseId={view.franchiseId}
             subseriesId={view.subseriesId}
@@ -2056,7 +2056,7 @@ export default function App() {
             userId={profile?.user_id}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             franchiseId={view.franchiseId}
             filmId={view.filmId}
@@ -2218,7 +2218,7 @@ export default function App() {
             userId={profile?.user_id}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             franchiseId={view.franchiseId}
             bookId={view.bookId}
@@ -2381,7 +2381,7 @@ export default function App() {
             userId={profile?.user_id}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             franchiseId={view.franchiseId}
             gameId={view.gameId}
@@ -2517,7 +2517,7 @@ export default function App() {
             isAdmin={isAdmin}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
             onOpenArtist={(bandId) => {
               pushArtistRoute({
@@ -2609,7 +2609,7 @@ export default function App() {
             isAdmin={isAdmin}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
           />
         )}
@@ -2814,7 +2814,7 @@ export default function App() {
             isAdmin={isAdmin}
             onSwitchProfile={handleSwitchProfile}
             onEditProfile={
-              profile && !isAdmin ? () => setEditProfileOpen(true) : undefined
+              profile && !isPrimaryAdmin ? () => setEditProfileOpen(true) : undefined
             }
           />
         )}

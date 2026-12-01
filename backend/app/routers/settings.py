@@ -12,14 +12,17 @@ from app.api_credentials import (
 )
 from app.config import settings
 from app.database import get_db
-from app.deps import require_admin
+from app.deps import get_nsfw_unlocked, require_admin
 from app.folder_picker import pick_folder
 from app.models import User
 from app.profiles import (
     ADMIN_USER_ID,
     ensure_profiles,
-    list_profiles,
+    is_admin_role,
+    is_primary_admin,
+    list_guest_profiles,
     profile_display_name,
+    set_guest_admin_access,
     slot_default_name,
 )
 from app.user_settings import (
@@ -75,6 +78,10 @@ class AdminPasswordsBody(BaseModel):
 
 class GuestProfileBody(BaseModel):
     display_name: str
+
+
+class GuestAdminAccessBody(BaseModel):
+    enabled: bool
 
 
 class PlayVideosLocallyBody(BaseModel):
@@ -295,11 +302,12 @@ def put_app_urls(
 @router.get("/admin-security")
 def get_admin_security(
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
 ):
     ensure_profiles(db)
     profiles = []
-    for p in list_profiles(db):
+    for p in list_guest_profiles(db):
         profiles.append(
             {
                 "user_id": p["user_id"],
@@ -308,10 +316,13 @@ def get_admin_security(
                 "avatar": p.get("avatar"),
             }
         )
+    primary = is_primary_admin(admin.usr_id)
     return {
         "profiles": profiles,
         "admin_password_custom": bool(get_saved_admin_password()),
         "admin_nsfw_password_custom": bool(get_saved_admin_nsfw_password()),
+        "can_edit_admin_password": bool(primary and nsfw_unlocked),
+        "can_grant_admin": bool(primary),
         "public_url": settings.public_url or "",
         "media_server_url": settings.media_server_url or "",
     }
@@ -320,24 +331,25 @@ def get_admin_security(
 @router.put("/admin-passwords")
 def put_admin_passwords(
     body: AdminPasswordsBody,
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
+    nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
 ):
-    if body.admin_password is not None and body.admin_password.strip():
-        if len(body.admin_password.strip()) < 4:
-            raise HTTPException(400, "Admin password must be at least 4 characters")
+    """Change the mystack admin password only. Requires hidden Admin + NSFW unlock."""
+    if not is_primary_admin(admin.usr_id) or not nsfw_unlocked:
+        raise HTTPException(
+            403, "Admin password can only be changed while unlocked with mystacknsfw"
+        )
     if body.admin_nsfw_password is not None and body.admin_nsfw_password.strip():
-        if len(body.admin_nsfw_password.strip()) < 4:
-            raise HTTPException(
-                400, "NSFW admin password must be at least 4 characters"
-            )
+        raise HTTPException(400, "The mystacknsfw password cannot be changed")
+    if body.admin_password is None or not body.admin_password.strip():
+        raise HTTPException(400, "Enter a new admin password")
+    if len(body.admin_password.strip()) < 4:
+        raise HTTPException(400, "Admin password must be at least 4 characters")
     result = save_admin_passwords(
         admin_password=body.admin_password,
-        admin_nsfw_password=body.admin_nsfw_password,
+        admin_nsfw_password=None,
     )
-    if body.admin_password is not None and body.admin_password.strip():
-        settings.admin_password = body.admin_password.strip()
-    if body.admin_nsfw_password is not None and body.admin_nsfw_password.strip():
-        settings.admin_nsfw_password = body.admin_nsfw_password.strip()
+    settings.admin_password = body.admin_password.strip()
     return result
 
 
@@ -348,7 +360,7 @@ def patch_guest_profile_name(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    """Admin: rename a guest profile slot (Admin name is locked)."""
+    """Admin: rename a guest profile slot (hidden Admin name is locked)."""
     if user_id == ADMIN_USER_ID:
         raise HTTPException(400, "Admin display name cannot be changed")
     ensure_profiles(db)
@@ -366,5 +378,26 @@ def patch_guest_profile_name(
     return {
         "user_id": user.usr_id,
         "username": profile_display_name(user, slot_default_name(user.usr_id)),
-        "is_admin": False,
+        "is_admin": is_admin_role(user.usr_role_id),
+    }
+
+
+@router.put("/profiles/{user_id}/admin-access")
+def put_guest_admin_access(
+    user_id: int,
+    body: GuestAdminAccessBody,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Hidden Admin only: grant/remove Setup admin on a guest (never NSFW)."""
+    if not is_primary_admin(admin.usr_id):
+        raise HTTPException(403, "Only the Admin profile can grant admin access")
+    try:
+        user = set_guest_admin_access(db, user_id, enabled=bool(body.enabled))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "user_id": user.usr_id,
+        "username": profile_display_name(user, slot_default_name(user.usr_id)),
+        "is_admin": is_admin_role(user.usr_role_id),
     }

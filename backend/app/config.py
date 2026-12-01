@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     default_port: int = 8766
     admin_password: str = "mystack"
     admin_nsfw_password: str = "mystacknsfw"
+    # Immutable logo password for profile management only (never persisted/changed).
+    admin_profile_password: str = "admin"
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
     spotify_redirect_uri: str = ""

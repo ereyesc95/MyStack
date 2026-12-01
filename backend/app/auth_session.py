@@ -13,19 +13,32 @@ class SessionRecord:
     user_id: int
     expires_at: float
     nsfw_unlocked: bool = False
+    """Logo + admin password: profile management only (no app media access)."""
+    profile_mgmt_only: bool = False
 
 
 _sessions: dict[str, SessionRecord] = {}
 
 
-def create_session(user_id: int, *, nsfw_unlocked: bool = False) -> str:
+def create_session(
+    user_id: int,
+    *,
+    nsfw_unlocked: bool = False,
+    profile_mgmt_only: bool = False,
+) -> str:
     token = secrets.token_urlsafe(32)
     _sessions[token] = SessionRecord(
         user_id=user_id,
         expires_at=time.time() + SESSION_TTL_SEC,
-        nsfw_unlocked=bool(nsfw_unlocked),
+        nsfw_unlocked=bool(nsfw_unlocked) and not profile_mgmt_only,
+        profile_mgmt_only=bool(profile_mgmt_only),
     )
     return token
+
+
+def session_is_profile_mgmt(token: str | None) -> bool:
+    rec = resolve_session_record(token)
+    return bool(rec and rec.profile_mgmt_only)
 
 
 def resolve_session(token: str | None) -> int | None:

@@ -84,8 +84,10 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 
 - **Films letter tabs:** A–Z from **film title** (`films_letters` / title letter), not franchise work letter. Franchises view still uses work letter.
 - **Leaf tabs (movie/series/book/game):** hide **AUDIO** / **GAMES** (and similar) when empty after media scan — do not show empty “No … yet” tabs from franchise-level `related.*` alone.
-- **NSFW admin:** password `mystack` → admin, NSFW locked; `mystacknsfw` → admin + NSFW unlocked.  
-  **Manage Catalog** may search/add adult titles on either; **catalog browse** hides adult-genre items until NSFW unlock.
+- **NSFW / logo passwords:** logo + `admin` → profile-management modal only (rename/avatars/wipe guests; no app session); logo + `mystack` → Admin, NSFW locked; logo + `mystacknsfw` → Admin + NSFW unlocked.  
+  Picker shows Guest 1–4 (Admin is hidden); pencil edits self before login. Guests may receive Setup admin (never NSFW) from in-app Profiles.  
+  Change `mystack` password only while NSFW-unlocked; `mystacknsfw` and `admin` are immutable.  
+  **Manage Catalog** may search/add adult titles on Admin either way; **catalog browse** hides adult-genre items until NSFW unlock.
 
 ## Implementation status (2026-12)
 

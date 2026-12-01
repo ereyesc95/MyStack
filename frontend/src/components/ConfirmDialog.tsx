@@ -12,11 +12,13 @@ type Props = {
   onClose: () => void;
   /** Hide bottom cancel — close via × only (default false). */
   hideCancel?: boolean;
+  /** Modal stack layer (default 2). */
+  layer?: number;
 };
 
 export default function ConfirmDialog(props: Props) {
   return (
-    <ModalPortal onClose={props.onClose} layer={2}>
+    <ModalPortal onClose={props.onClose} layer={props.layer ?? 2}>
       <ConfirmDialogPanel {...props} />
     </ModalPortal>
   );

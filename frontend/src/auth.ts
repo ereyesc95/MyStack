@@ -3,11 +3,24 @@ export type ProfileUser = {
   username: string;
   role_id: number | null;
   is_admin: boolean;
+  /** Hidden Admin slot (logo login). Elevated guests are is_admin but not primary. */
+  is_primary_admin?: boolean;
   /** Admin unlocked adult catalog via mystacknsfw password. */
   nsfw_unlocked?: boolean;
   avatar?: string | null;
   token?: string | null;
 };
+
+/** Hidden Admin profile id — logo login only. */
+export const PRIMARY_ADMIN_USER_ID = 1;
+
+export function isPrimaryAdminProfile(
+  user: Pick<ProfileUser, "user_id" | "is_primary_admin"> | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.is_primary_admin != null) return Boolean(user.is_primary_admin);
+  return user.user_id === PRIMARY_ADMIN_USER_ID;
+}
 
 const TOKEN_KEY = "mystack-profile-token";
 const USER_KEY = "mystack-profile-user";
