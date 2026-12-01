@@ -70,6 +70,15 @@ export function isStackedArtistLayout(layout?: DeviceLayout): boolean {
   return l === "mobile-portrait" || l === "tablet-portrait";
 }
 
+/**
+ * Narrow portrait chrome: move catalog tools / Wrapped into AppMenu overflow.
+ * Same breakpoint as stacked artist pages (phone + tablet portrait).
+ * Phone landscape keeps top-bar pickers — more horizontal room.
+ */
+export function isPortraitMenuChrome(layout?: DeviceLayout): boolean {
+  return isStackedArtistLayout(layout);
+}
+
 export function isTabletLayout(layout?: DeviceLayout): boolean {
   const l = layout ?? resolveDeviceLayout();
   return l === "tablet-portrait" || l === "tablet-landscape";
@@ -99,4 +108,10 @@ export function useDeviceLayout(): DeviceLayout {
   }, []);
 
   return layout;
+}
+
+/** Reactive portrait-menu-chrome flag for module top bars. */
+export function usePortraitMenuChrome(): boolean {
+  const layout = useDeviceLayout();
+  return isPortraitMenuChrome(layout);
 }

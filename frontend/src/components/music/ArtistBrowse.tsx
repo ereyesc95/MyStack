@@ -22,6 +22,7 @@ import type {
 import ArtistCard from "../ArtistCard";
 import CatalogAlbumCard from "./CatalogAlbumCard";
 import ArtistCardSkeletonGrid from "../ArtistCardSkeletonGrid";
+import BrowseEmptyState from "../BrowseEmptyState";
 import ExpandableFilterSearch from "../ExpandableFilterSearch";
 import { usePhoneLayout } from "../../usePhoneLayout";
 import { AUDIO_CATEGORY_META } from "./artist/ArtistAudio";
@@ -823,9 +824,7 @@ export default function ArtistBrowse({
 
       <div className="artist-browse-scroll">
         {!isAlbums && !filterReady ? (
-          <div className="artist-browse-empty">
-            <p className="muted">Choose a filter value to browse.</p>
-          </div>
+          <BrowseEmptyState message="Choose a filter value to browse." />
         ) : null}
         {filterReady && loading && !isAlbums && artists.length === 0 && (
           <ArtistCardSkeletonGrid orientation={orientation} count={8} />
@@ -869,13 +868,13 @@ export default function ArtistBrowse({
               </div>
             )}
             {!albums.length && !loading && (
-              <div className="artist-browse-empty">
-                <p className="muted">
-                  {filterMode === "artists" && albumArtistId === ""
+              <BrowseEmptyState
+                message={
+                  filterMode === "artists" && albumArtistId === ""
                     ? "Pick an artist"
-                    : "No media found"}
-                </p>
-              </div>
+                    : "No media found"
+                }
+              />
             )}
           </>
         ) : (
@@ -901,9 +900,7 @@ export default function ArtistBrowse({
               </div>
             )}
             {filterReady && !artists.length && !loading && (
-              <div className="artist-browse-empty">
-                <p className="muted">No media found</p>
-              </div>
+              <BrowseEmptyState />
             )}
           </>
         )}

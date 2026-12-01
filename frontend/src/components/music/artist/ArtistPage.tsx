@@ -83,7 +83,6 @@ import type {
   CardOrientation,
   LinkCategory,
   RelatedTab,
-  ReleaseCardLayout,
 } from "../../../types";
 import AppMenu from "../../AppMenu";
 import TopBarTitle from "../../TopBarTitle";
@@ -95,10 +94,7 @@ import {
   IconCardBanner,
   IconCardCover,
 } from "../../MenuIcons";
-import {
-  getStoredReleaseCardLayout,
-  saveReleaseCardLayout,
-} from "../../../themes";
+import { useReleaseCardLayout } from "../../../releaseCardLayoutStore";
 import ArtistAbout from "./ArtistAbout";
 import ArtistVariousAbout from "./ArtistVariousAbout";
 import ArtistContributors from "./ArtistContributors";
@@ -353,24 +349,12 @@ export default function ArtistPage({
     "tracks" | "compilations" | "name"
   >("tracks");
   const [eraIndex, setEraIndex] = useState(0);
-  const [releaseCardLayout, setReleaseCardLayout] = useState<ReleaseCardLayout>(
-    () => (userId ? getStoredReleaseCardLayout(userId) : "cover")
-  );
-  const setReleaseCardLayoutPersisted = useCallback(
-    (next: ReleaseCardLayout) => {
-      setReleaseCardLayout(next);
-      if (userId) saveReleaseCardLayout(userId, next);
-    },
-    [userId]
-  );
-  useEffect(() => {
-    if (userId) setReleaseCardLayout(getStoredReleaseCardLayout(userId));
-  }, [userId]);
+  const [releaseCardLayout, setReleaseCardLayoutPersisted] =
+    useReleaseCardLayout(userId);
   const deviceLayout = useDeviceLayout();
   const stacked = isStackedArtistLayout(deviceLayout);
   const mobilePortrait = isMobilePortraitLayout(deviceLayout);
-  const portraitMenuChrome =
-    mobilePortrait || deviceLayout === "tablet-portrait";
+  const portraitMenuChrome = stacked;
   const cachedAudio = getCachedArtistAudio(bandId);
   const cachedGallery = getCachedArtistGallery(bandId);
   const cachedGalleryHasContent = Boolean(

@@ -21,6 +21,7 @@ import SearchableDropdown, {
 } from "../SearchableDropdown";
 import { DEFAULT_DISC_URL } from "../music/release/releaseTrackPanelMeta";
 import ArtistCardSkeletonGrid from "../ArtistCardSkeletonGrid";
+import BrowseEmptyState from "../BrowseEmptyState";
 import LazyCardCover from "../LazyCardCover";
 import { usePhoneLayout } from "../../usePhoneLayout";
 import { getStoredProfile } from "../../auth";
@@ -1405,9 +1406,7 @@ export default function SeriesBrowse({
           />
         ) : null}
         {!loading && !filterReady ? (
-          <div className="artist-browse-empty">
-            <p className="muted">Choose a filter value to browse.</p>
-          </div>
+          <BrowseEmptyState message="Choose a filter value to browse." />
         ) : null}
         {filterReady && filtered.length > 0 ? (
           <div
@@ -1590,9 +1589,7 @@ export default function SeriesBrowse({
           </div>
         ) : null}
         {filterReady && !loading && !filtered.length ? (
-          <div className="artist-browse-empty">
-            <p className="muted">No media found</p>
-          </div>
+          <BrowseEmptyState />
         ) : null}
       </div>
     </div>

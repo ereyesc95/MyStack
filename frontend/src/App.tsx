@@ -95,6 +95,7 @@ import HobbiesModule from "./components/hobbies/HobbiesModule";
 import SeriesModule from "./components/series/SeriesModule";
 
 import { applyProfilePreferences, getStoredOrientation, saveOrientation } from "./themes";
+import { hydrateReleaseCardLayout } from "./releaseCardLayoutStore";
 import {
   applyStoredThemeOrKeepAdaptive,
   beginProfileSwitchTheme,
@@ -319,6 +320,7 @@ export default function App() {
           if (session.user) {
             applyStoredThemeOrKeepAdaptive(session.user.user_id);
             setCardOrientation(getStoredOrientation(session.user.user_id));
+            hydrateReleaseCardLayout(session.user.user_id);
             setProfile(session.user);
             if (session.token) {
               saveProfile(session.user, session.token);
@@ -570,6 +572,7 @@ export default function App() {
     saveProfile(user, token);
     applyProfilePreferences(user.user_id, user.nsfw_unlocked);
     setCardOrientation(getStoredOrientation(user.user_id));
+    hydrateReleaseCardLayout(user.user_id);
     setProfile(user);
     setHighlightProfileId(null);
     if (parsePlaylistsGridPath(window.location.pathname)) {
@@ -836,7 +839,7 @@ export default function App() {
   const adminSetupMenuProps = isAdmin
     ? {
         onChooseSource: () => setSourceModal("settings"),
-        onCreateLibrary: () => setSourceModal("create"),
+        onCreateLibrary: undefined as (() => void) | undefined,
         onApiCredentials: () => setApiCredentialsOpen(true),
         onAdminAppSettings: () => setAdminAppSettingsOpen(true),
       }
@@ -1026,13 +1029,7 @@ export default function App() {
           required={sourceModal === "welcome"}
           canConfigure={isAdmin}
           initialMode={sourceModal === "create" ? "create" : "choose"}
-          title={
-            sourceModal === "create"
-              ? "Create media library"
-              : sourceModal === "settings"
-                ? "Choose source folder"
-                : undefined
-          }
+          title={sourceModal === "welcome" ? undefined : "Media folder"}
           onDone={handleSourceChosen}
           onClose={
             sourceModal === "welcome" ? undefined : () => setSourceModal(null)
@@ -2624,6 +2621,8 @@ export default function App() {
             collectionId={view.collectionId}
             hubTab={view.collectionId != null ? undefined : view.tab || "home"}
             busy={busy}
+            cardOrientation={cardOrientation}
+            onSetOrientation={setOrientation}
             onSelectMedia={selectMedia}
             onOpenMusicCollection={() => {
               clearMediaTheme(profile?.user_id);

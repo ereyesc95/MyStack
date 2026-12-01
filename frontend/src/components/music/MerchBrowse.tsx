@@ -27,6 +27,7 @@ import {
   IconCardLandscape,
   IconCardPortrait,
 } from "../MenuIcons";
+import BrowseEmptyState from "../BrowseEmptyState";
 import ExpandableFilterSearch from "../ExpandableFilterSearch";
 import ModalPortal from "../ModalPortal";
 import SearchableDropdown from "../SearchableDropdown";
@@ -68,13 +69,14 @@ type Props = {
   belowFilters?: ReactNode;
 };
 
+/** Closest to subject-card order: Portrait → Landscape → Square. */
 const ORIENT_OPTS: {
   id: MerchOrientation;
   label: string;
   Icon: typeof IconCardCover;
 }[] = [
-  { id: "landscape", label: "Landscape", Icon: IconCardLandscape },
   { id: "portrait", label: "Portrait", Icon: IconCardPortrait },
+  { id: "landscape", label: "Landscape", Icon: IconCardLandscape },
   { id: "square", label: "Square", Icon: IconCardCover },
 ];
 
@@ -279,7 +281,10 @@ export default function MerchBrowse({
         </div>
       ) : null}
       {!loading && !error && filtered.length === 0 ? (
-        <p className="muted merch-browse__status">No merch items yet.</p>
+        <BrowseEmptyState
+          className="merch-browse__status"
+          message="No merch items yet."
+        />
       ) : null}
 
       <div

@@ -9,14 +9,15 @@ import {
 export type CollectionLayout = "list" | "cover" | "banner" | "shelf";
 
 /** Shelf kept in the type for stored prefs / revive later — not shown in the picker. */
+/** Align with release cards: Cover → Banner → List. */
 const OPTIONS: {
   id: Exclude<CollectionLayout, "shelf">;
   label: string;
   Icon: (props: { className?: string }) => ReactElement;
 }[] = [
-  { id: "list", label: "List", Icon: IconList },
   { id: "cover", label: "Cover", Icon: IconCardCover },
   { id: "banner", label: "Banner", Icon: IconCardBanner },
+  { id: "list", label: "List", Icon: IconList },
 ];
 
 type Props = {

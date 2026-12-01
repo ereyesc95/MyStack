@@ -19,7 +19,18 @@ let previewMediaActive = false;
 /** Landscape/backdrop URL for the hovered preview card (page atmosphere). */
 let previewBackdropUrl: string | null = null;
 const backdropListeners = new Set<() => void>();
+const mediaActiveListeners = new Set<() => void>();
 const hardStopHandlers = new Set<() => void>();
+
+function notifyMediaActive() {
+  mediaActiveListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* ignore */
+    }
+  });
+}
 
 function markGesture() {
   sessionHasGesture = true;
@@ -39,11 +50,21 @@ export function dashPreviewHasGesture(): boolean {
 }
 
 export function setDashPreviewMediaActive(active: boolean) {
-  previewMediaActive = Boolean(active);
+  const next = Boolean(active);
+  if (next === previewMediaActive) return;
+  previewMediaActive = next;
+  notifyMediaActive();
 }
 
 export function isDashPreviewMediaActive(): boolean {
   return previewMediaActive;
+}
+
+export function subscribeDashPreviewMediaActive(fn: () => void): () => void {
+  mediaActiveListeners.add(fn);
+  return () => {
+    mediaActiveListeners.delete(fn);
+  };
 }
 
 export function setDashPreviewBackdrop(url: string | null) {
@@ -89,7 +110,7 @@ export function isDashPreviewToken(token: number): boolean {
 export function endDashPreview(token: number) {
   if (token !== activeToken) return;
   activeToken += 1;
-  previewMediaActive = false;
+  setDashPreviewMediaActive(false);
   setDashPreviewBackdrop(null);
   if (pausedByPreview && mainPlayer) {
     pausedByPreview = false;
@@ -119,7 +140,7 @@ export function killDashPreviewsForMainPlay() {
       /* ignore */
     }
   });
-  previewMediaActive = false;
+  setDashPreviewMediaActive(false);
   setDashPreviewBackdrop(null);
   pausedByPreview = false;
   activeToken += 1;

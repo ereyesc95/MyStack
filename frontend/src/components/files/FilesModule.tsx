@@ -35,7 +35,9 @@ import {
   PlaybackCoverAtmosphere,
   useModuleHomeBeatPulse,
 } from "../../usePlaybackCoverBg";
-import { usePhoneLayout } from "../../usePhoneLayout";
+import { usePortraitMenuChrome } from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
+import BrowseEmptyState from "../BrowseEmptyState";
 import ModuleWrapped, {
   type ModuleWrappedBrowseTarget,
 } from "../ModuleWrapped";
@@ -43,7 +45,6 @@ import type { ModuleWrappedItem } from "../../types";
 import type { MediaOption } from "../ModuleTopBar";
 import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
-import MyStackIcon from "../MyStackIcon";
 import ConfirmDialog from "../ConfirmDialog";
 import ModalPortal from "../ModalPortal";
 import {
@@ -130,7 +131,7 @@ export default function FilesModule({
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [openAlert, setOpenAlert] = useState<string | null>(null);
   const wrappedYear = wrappedSeasonYear();
-  const isPhone = usePhoneLayout();
+  const portraitMenuChrome = usePortraitMenuChrome();
   const showHomeWrapped = wrappedYear != null;
   const globalMusic = useSyncExternalStore(
     subscribeGlobalMusic,
@@ -535,20 +536,11 @@ export default function FilesModule({
                 onChange={(e) => void handleUpload(e.target.files)}
               />
             ) : null}
-            {showHomeWrapped && !isPhone ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+            {showHomeWrapped && !portraitMenuChrome ? (
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             <AppMenu
               isAdmin={isAdmin}
@@ -558,20 +550,12 @@ export default function FilesModule({
               onSync={onSync ?? (() => {})}
               onChooseSource={onChooseSource}
               menuChrome={
-                isPhone && showHomeWrapped ? (
-                  <button
-                    type="button"
-                    className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                    title={`${wrappedYear} Wrapped`}
-                    aria-label={`${wrappedYear} Wrapped`}
+                portraitMenuChrome && showHomeWrapped ? (
+                  <ModuleWrappedButton
+                    year={wrappedYear!}
+                    variant="menu"
                     onClick={() => setWrappedOpen(true)}
-                  >
-                    <MyStackIcon
-                      className="music-home-wrapped-btn__mark menu-item-icon"
-                      size={15}
-                    />
-                    {`${wrappedYear} Wrapped`}
-                  </button>
+                  />
                 ) : null
               }
               showManageFiles={isAdmin}
@@ -682,13 +666,18 @@ export default function FilesModule({
         {loading ? <p className="muted">Loading…</p> : null}
         {error ? <p className="error">{error}</p> : null}
         {!loading && !error && visibleTabs.length === 0 ? (
-          <p className="muted files-module__empty">
-            No folders yet. Add folders under Files/ on disk
-            {isAdmin ? " or use Manage files." : "."}
-          </p>
+          <BrowseEmptyState
+            className="files-module__empty"
+            message={`No folders yet. Add folders under Files/ on disk${
+              isAdmin ? " or use Manage files." : "."
+            }`}
+          />
         ) : null}
         {!loading && !error && activeTab && filtered.length === 0 ? (
-          <p className="muted files-module__empty">No files in this folder.</p>
+          <BrowseEmptyState
+            className="files-module__empty"
+            message="No files in this folder."
+          />
         ) : null}
         {filtered.length > 0 ? (
           <ul className="files-module__list">

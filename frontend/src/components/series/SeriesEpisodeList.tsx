@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SeriesEpisodeItem } from "../../types";
 import { formatTrackDate } from "../../formatDate";
 import {
+  catalogVideoPlaylistItem,
   openCatalogVideo,
   type CatalogVideoActivity,
 } from "../../openCatalogVideo";
 import { usePlayVideosPreference } from "../../playVideosPreference";
+import type { LocalVideoPlaylistItem } from "../../utils/videoMedia";
 
 type Props = {
   episodes: SeriesEpisodeItem[];
@@ -51,7 +53,37 @@ export default function SeriesEpisodeList({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const showArtist =
+    activityContext?.groupTitle || activityContext?.franchiseTitle || null;
+
+  const episodePlaylist = useMemo(() => {
+    const items: LocalVideoPlaylistItem[] = [];
+    for (const ep of episodes) {
+      const item = catalogVideoPlaylistItem({
+        openUrl: ep.open_url,
+        playPath: ep.play_path,
+        title: ep.title,
+        artist: showArtist,
+        artworkUrl: ep.cover_url,
+        releaseDate: ep.date_iso || ep.display_date || null,
+      });
+      if (item) items.push(item);
+    }
+    return items;
+  }, [episodes, showArtist]);
+
   function openEpisode(ep: SeriesEpisodeItem) {
+    const current = catalogVideoPlaylistItem({
+      openUrl: ep.open_url,
+      playPath: ep.play_path,
+      title: ep.title,
+      artist: showArtist,
+      artworkUrl: ep.cover_url,
+      releaseDate: ep.date_iso || ep.display_date || null,
+    });
+    const playlistIndex = current
+      ? episodePlaylist.findIndex((item) => item.url === current.url)
+      : -1;
     void openCatalogVideo({
       openUrl: ep.open_url,
       playPath: ep.play_path,
@@ -62,6 +94,8 @@ export default function SeriesEpisodeList({
         entityId: ep.id || ep.play_path,
         coverUrl: ep.cover_url,
       },
+      playlist: playlistIndex >= 0 ? episodePlaylist : undefined,
+      playlistIndex: playlistIndex >= 0 ? playlistIndex : undefined,
     });
   }
 

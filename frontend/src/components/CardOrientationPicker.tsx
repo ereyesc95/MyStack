@@ -11,26 +11,65 @@ import {
   IconList,
 } from "./MenuIcons";
 
-const OPTIONS: {
+/** Canonical subject-card order (surfaces omit unsupported ids). */
+export const CARD_ORIENTATION_OPTIONS: {
   id: CardOrientation;
   label: string;
   Icon: (props: { className?: string }) => ReactElement;
 }[] = [
-  { id: "banner", label: "Banner", Icon: IconCardBanner },
-  { id: "landscape", label: "Landscape", Icon: IconCardLandscape },
   { id: "portrait", label: "Portrait", Icon: IconCardPortrait },
-  { id: "round", label: "Round", Icon: IconCardRound },
-  { id: "icons", label: "Logos", Icon: IconCardIcons },
+  { id: "landscape", label: "Landscape", Icon: IconCardLandscape },
+  { id: "banner", label: "Banner", Icon: IconCardBanner },
   { id: "badge", label: "Badge", Icon: IconCardBadge },
+  { id: "round", label: "Round", Icon: IconCardRound },
+  { id: "icons", label: "Logo", Icon: IconCardIcons },
   { id: "list", label: "List", Icon: IconList },
 ];
+
+/** Same order for coercion when a stored value isn't supported on a surface. */
+const FALLBACK_ORDER: CardOrientation[] = CARD_ORIENTATION_OPTIONS.map(
+  (o) => o.id
+);
+
+function resolveAllowed(
+  includeBadge: boolean,
+  allowed?: readonly CardOrientation[]
+): CardOrientation[] {
+  const canonical = CARD_ORIENTATION_OPTIONS.map((o) => o.id);
+  if (allowed && allowed.length > 0) {
+    const want = new Set(allowed);
+    // Keep canonical menu order — ignore caller array order.
+    return canonical.filter((id) => want.has(id));
+  }
+  return canonical.filter((id) => includeBadge || id !== "badge");
+}
+
+/** Map a stored orientation onto the nearest option this surface supports. */
+export function coerceCardOrientation(
+  value: CardOrientation,
+  allowed: readonly CardOrientation[]
+): CardOrientation {
+  if (allowed.includes(value)) return value;
+  if (value === "badge" && allowed.includes("icons")) return "icons";
+  if (value === "round" && allowed.includes("icons")) return "icons";
+  if (value === "list" && allowed.includes("portrait")) return "portrait";
+  for (const id of FALLBACK_ORDER) {
+    if (allowed.includes(id)) return id;
+  }
+  return allowed[0] ?? "portrait";
+}
 
 type Props = {
   value: CardOrientation;
   onChange: (next: CardOrientation) => void;
   className?: string;
-  /** When false (default), Badge is hidden — Music catalog only supports landscape|portrait|banner|icons. */
+  /**
+   * When false (default), Badge is hidden.
+   * Ignored when `allowed` is set.
+   */
   includeBadge?: boolean;
+  /** Explicit allow-list for this surface (preferred over includeBadge). */
+  allowed?: readonly CardOrientation[];
 };
 
 export default function CardOrientationPicker({
@@ -38,6 +77,7 @@ export default function CardOrientationPicker({
   onChange,
   className = "",
   includeBadge = false,
+  allowed,
 }: Props) {
   const {
     open,
@@ -49,11 +89,11 @@ export default function CardOrientationPicker({
     onMouseLeave,
     onToggleClick,
   } = useTopBarHoverPicker();
-  const options = includeBadge
-    ? OPTIONS
-    : OPTIONS.filter((o) => o.id !== "badge");
-  const safeValue =
-    !includeBadge && value === "badge" ? "icons" : value;
+  const allowedIds = resolveAllowed(includeBadge, allowed);
+  const options = CARD_ORIENTATION_OPTIONS.filter((o) =>
+    allowedIds.includes(o.id)
+  );
+  const safeValue = coerceCardOrientation(value, allowedIds);
   const current = options.find((o) => o.id === safeValue) ?? options[0];
   const CurrentIcon = current.Icon;
 
@@ -70,6 +110,7 @@ export default function CardOrientationPicker({
         aria-label={`Cards: ${current.label}. Choose layout.`}
         aria-haspopup="menu"
         aria-expanded={open}
+        title={`Cards: ${current.label}`}
         onClick={onToggleClick}
       >
         <CurrentIcon />

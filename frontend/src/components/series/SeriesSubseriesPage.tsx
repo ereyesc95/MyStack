@@ -127,7 +127,6 @@ import type {
   LineupMember,
   MoviesFilmCard,
   MoviesFilmDetail,
-  ReleaseCardLayout,
   SeriesEpisodeItem,
   SeriesFilterMode,
   SeriesFolderDetail,
@@ -188,10 +187,7 @@ import {
   DEFAULT_DISC_URL,
   DEFAULT_LABEL_URL,
 } from "../music/release/releaseTrackPanelMeta";
-import {
-  getStoredReleaseCardLayout,
-  saveReleaseCardLayout,
-} from "../../themes";
+import { useReleaseCardLayout } from "../../releaseCardLayoutStore";
 import RemoteBookVolumesModal from "./RemoteBookVolumesModal";
 import RemoteGameVideosModal from "./RemoteGameVideosModal";
 import RemoteMovieLinksModal from "./RemoteMovieLinksModal";
@@ -915,9 +911,7 @@ export default function SeriesSubseriesPage({
   );
   const [bandOverview, setBandOverview] = useState<BandOverview | null>(null);
   const [lineupMemberId, setLineupMemberId] = useState<number | null>(null);
-  const [cardLayout, setCardLayout] = useState<ReleaseCardLayout>(() =>
-    userId ? getStoredReleaseCardLayout(userId) : "cover"
-  );
+  const [cardLayout, setCardLayoutPersisted] = useReleaseCardLayout(userId);
   const [gamePlatform, setGamePlatform] = useState<string>("all");
   const initialMedia = getCachedLeafMedia(pageCacheKey);
   const [movieCards, setMovieCards] = useState<SeriesMediaCard[]>(
@@ -1107,14 +1101,6 @@ export default function SeriesSubseriesPage({
     el.style.minHeight = prevMin;
     if (h > 0) setCastGlassMin((prev) => Math.max(prev, h));
   }, [tab, castTab, overview?.cast, subseriesId]);
-
-  const setCardLayoutPersisted = useCallback(
-    (next: ReleaseCardLayout) => {
-      setCardLayout(next);
-      if (userId) saveReleaseCardLayout(userId, next);
-    },
-    [userId]
-  );
 
   const loadCard = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -1569,10 +1555,6 @@ export default function SeriesSubseriesPage({
 
   useEffect(() => {
     beginArtistPageSession(userId);
-  }, [userId]);
-
-  useEffect(() => {
-    if (userId) setCardLayout(getStoredReleaseCardLayout(userId));
   }, [userId]);
 
   useEffect(() => {
@@ -4934,6 +4916,7 @@ export default function SeriesSubseriesPage({
               <CardOrientationPicker
                 value={cardOrientation}
                 onChange={onSetOrientation}
+                includeBadge
               />
             ) : null}
             <ModuleHomeAudioPlayer

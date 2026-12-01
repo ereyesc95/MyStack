@@ -26,7 +26,6 @@ import {
   setUniverseReturnTarget,
 } from "../mediaEntry";
 import type {
-  ReleaseCardLayout,
   SeriesOverview,
   SeriesSubseriesCard,
   Universe,
@@ -44,7 +43,7 @@ import {
   isTabletLayout,
   useDeviceLayout,
 } from "../usePhoneLayout";
-import { getStoredReleaseCardLayout, saveReleaseCardLayout } from "../themes";
+import { useReleaseCardLayout } from "../releaseCardLayoutStore";
 import AppMenu from "./AppMenu";
 import ModuleHomeAudioPlayer from "./ModuleHomeAudioPlayer";
 import ConfirmDialog from "./ConfirmDialog";
@@ -219,19 +218,7 @@ export default function UniversePage({
     universePlaying || (globalMusic.playing && globalMusic.hasTrack)
   );
   useBeatPulse(globalAudioRef, pageBeatPlaying, pageBeatPlaying);
-  const [cardLayout, setCardLayout] = useState<ReleaseCardLayout>(() =>
-    userId ? getStoredReleaseCardLayout(userId) : "cover"
-  );
-  const setCardLayoutPersisted = useCallback(
-    (next: ReleaseCardLayout) => {
-      setCardLayout(next);
-      if (userId) saveReleaseCardLayout(userId, next);
-    },
-    [userId]
-  );
-  useEffect(() => {
-    if (userId) setCardLayout(getStoredReleaseCardLayout(userId));
-  }, [userId]);
+  const [cardLayout, setCardLayoutPersisted] = useReleaseCardLayout(userId);
 
   const load = useCallback(async () => {
     setLoading(true);

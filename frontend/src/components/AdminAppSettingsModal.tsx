@@ -167,7 +167,7 @@ function AdminAppSettingsPanel({ onClose }: Props) {
                     disabled={busy}
                     onClick={() => void handleRenameGuest(p.user_id)}
                   >
-                    Save name
+                    Save
                   </button>
                 </>
               )}
@@ -183,25 +183,30 @@ function AdminAppSettingsPanel({ onClose }: Props) {
             ? "A custom password is set."
             : "Using the default password."}
         </p>
-        <label className="admin-app__field">
-          <span>New password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={adminPw}
-            onChange={(e) => setAdminPw(e.target.value)}
+        <div className="admin-app__inline-row">
+          <label className="admin-app__field admin-app__field--grow">
+            <span>New password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={adminPw}
+              onChange={(e) => setAdminPw(e.target.value)}
+              disabled={busy}
+              placeholder="New admin password"
+              onKeyDown={(e) =>
+                e.key === "Enter" && void handleSavePasswords()
+              }
+            />
+          </label>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => void handleSavePasswords()}
             disabled={busy}
-            placeholder="New admin password"
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn--primary"
-          onClick={() => void handleSavePasswords()}
-          disabled={busy}
-        >
-          Save password
-        </button>
+          >
+            Save
+          </button>
+        </div>
       </section>
 
       <section className="admin-app__section">
@@ -229,7 +234,7 @@ function AdminAppSettingsPanel({ onClose }: Props) {
         </label>
         <button
           type="button"
-          className="btn btn--primary"
+          className="btn btn--primary admin-app__section-btn"
           onClick={() => void handleSaveUrls()}
           disabled={busy}
         >

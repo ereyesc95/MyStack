@@ -4,6 +4,7 @@ import { formatTrackDate } from "../../formatDate";
 import { pushArtistRoute } from "../../musicRoute";
 import type { EventCard, EventsCardLayout } from "../../types";
 import ArtistCardSkeletonGrid from "../ArtistCardSkeletonGrid";
+import BrowseEmptyState from "../BrowseEmptyState";
 import BillboardText from "../BillboardText";
 import FilterBarDropdown from "../FilterBarDropdown";
 
@@ -641,9 +642,10 @@ export default function EventsBrowse({
       ) : null}
       {error ? <p className="error events-browse__error">{error}</p> : null}
       {!loading && events && !events.length ? (
-        <p className="muted artist-section-empty">
-          No events match these filters. Add Tours folders under artists.
-        </p>
+        <BrowseEmptyState
+          className="artist-section-empty"
+          message="No events match these filters. Add Tours folders under artists."
+        />
       ) : null}
 
       {liveShowsCard && onOpenLiveShows ? (

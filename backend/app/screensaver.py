@@ -73,19 +73,76 @@ def _strip_dated_title(name: str) -> str:
     return re.sub(r"^\d{4}(\.\d{2}(\.\d{2})?)?\.\s*", "", name).strip() or name
 
 
-def _brand_label_for_entity(
-    fran: Path,
-    leaf: Path,
-    *,
-    home_scope: bool,
-) -> str:
-    """Franchise name on home / structural leaves; dated work title only for real leaves."""
-    if home_scope or leaf == fran or _is_structural_leaf(leaf.name):
+def _brand_label_for_entity(fran: Path, leaf: Path) -> str:
+    """Label matches the work on screen: leaf title when present, else franchise.
+
+    Home scope used to force the franchise name even when the slide came from a
+    dated film/game/book leaf (e.g. \"Harry Potter\" over \"…Philosopher's Stone\").
+    Always prefer the leaf title for real work folders.
+    """
+    if leaf == fran or _is_structural_leaf(leaf.name):
         return fran.name
     if _DATED_FOLDER_RE.match(leaf.name):
         return _strip_dated_title(leaf.name)
-    # Named subseries / work folder (e.g. Dragon Ball Z)
+    # Named subseries / work folder (e.g. Dragon Ball Z / Digimon Tamers)
     return leaf.name
+
+
+def _work_leaf_under_franchise(hit: Path, fran: Path) -> Path | None:
+    """If *hit* lives under a titled work folder of *fran*, return that leaf."""
+    try:
+        rel = hit.resolve().relative_to(fran.resolve())
+    except Exception:
+        try:
+            rel = hit.relative_to(fran)
+        except ValueError:
+            return None
+    if not rel.parts:
+        return None
+    top = rel.parts[0]
+    if _is_structural_leaf(top):
+        return None
+    cand = fran / top
+    return cand if cand.is_dir() else None
+
+
+def _branding_urls_for_entity(
+    fran: Path,
+    leaf: Path,
+    media_root: Path,
+    *,
+    year: int | None,
+) -> tuple[str | None, str | None]:
+    """Icon + logo for the slide brand.
+
+    Leaf slides use *only* that leaf's branding — never fall back to the parent
+    franchise logo (e.g. Digimon Tamers art must not show the Digimon logo).
+    """
+    roots = (leaf,) if leaf != fran else (fran,)
+    for brand_root in roots:
+        branding = brand_root / "[Artwork]" / "Branding"
+        if not branding.is_dir():
+            branding = brand_root / "Gallery" / "Branding"
+        if branding.is_dir():
+            brands = _list_era_brands(branding)
+            if brands:
+                y = year or 2000
+                icon = pick_brand_closest_to_year(brands, y, "icon")
+                logo = pick_brand_closest_to_year(brands, y, "logo")
+                return (
+                    _media_url(icon.path, media_root) if icon else None,
+                    _media_url(logo.path, media_root) if logo else None,
+                )
+        art = brand_root / "[Artwork]"
+        if art.is_dir():
+            logo_f = _exact_stem_file(art, "logo")
+            icon_f = _exact_stem_file(art, "icon")
+            if logo_f or icon_f:
+                return (
+                    _media_url(icon_f, media_root) if icon_f else None,
+                    _media_url(logo_f, media_root) if logo_f else None,
+                )
+    return None, None
 
 
 def _stem_prefix_matches(
@@ -633,14 +690,17 @@ def _scan_letter_module_leaves(
     for fran, leaf in entities:
         if len(slides) >= limit:
             break
-        label = _brand_label_for_entity(fran, leaf, home_scope=home_scope)
         # Home: one slide per franchise (never Extras/Specials as the key)
-        key = fran.name.casefold() if home_scope else label.casefold()
-        if key in seen_keys:
+        key = fran.name.casefold() if home_scope else None
+        if key is not None and key in seen_keys:
             continue
-        folders = _collect_search_dirs(fran)
-        if leaf != fran:
-            folders = _collect_search_dirs(leaf) + folders
+        # Leaf slides search only that leaf — franchise [Artwork] would otherwise
+        # mix sibling shows and franchise logos into the wrong work.
+        folders = (
+            _collect_search_dirs(leaf)
+            if leaf != fran
+            else _collect_search_dirs(fran)
+        )
         if "exclusive" in leaf.as_posix().casefold() and not nsfw_unlocked:
             continue
         hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=False)
@@ -649,30 +709,18 @@ def _scan_letter_module_leaves(
         hit = random.choice(hits)
         if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
             continue
-        # Branding from franchise [Artwork]/Branding or leaf
-        icon_url = logo_url = None
-        for brand_root in (fran, leaf):
-            branding = brand_root / "[Artwork]" / "Branding"
-            if not branding.is_dir():
-                branding = brand_root / "Gallery" / "Branding"
-            if branding.is_dir():
-                brands = _list_era_brands(branding)
-                if brands:
-                    year = _year_from_media_path(hit) or 2000
-                    icon = pick_brand_closest_to_year(brands, year, "icon")
-                    logo = pick_brand_closest_to_year(brands, year, "logo")
-                    icon_url = _media_url(icon.path, media_root) if icon else None
-                    logo_url = _media_url(logo.path, media_root) if logo else None
-                    break
-            # Fallback Logo.png / Icon.png in artwork
-            art = brand_root / "[Artwork]"
-            if art.is_dir():
-                logo_f = _exact_stem_file(art, "logo")
-                icon_f = _exact_stem_file(art, "icon")
-                if logo_f or icon_f:
-                    logo_url = _media_url(logo_f, media_root) if logo_f else None
-                    icon_url = _media_url(icon_f, media_root) if icon_f else None
-                    break
+        resolved = _work_leaf_under_franchise(hit, fran) or leaf
+        label = _brand_label_for_entity(fran, resolved)
+        if key is None:
+            key = label.casefold()
+            if key in seen_keys:
+                continue
+        icon_url, logo_url = _branding_urls_for_entity(
+            fran,
+            resolved,
+            media_root,
+            year=_year_from_media_path(hit),
+        )
         slides.append(
             _slide(
                 hit,
@@ -736,26 +784,32 @@ def _scan_games(
     for fran, leaf in entities:
         if len(slides) >= limit:
             break
-        label = _brand_label_for_entity(fran, leaf, home_scope=home_scope)
-        key = fran.name.casefold() if home_scope else label.casefold()
-        if key in seen:
+        key = fran.name.casefold() if home_scope else None
+        if key is not None and key in seen:
             continue
-        folders = _collect_search_dirs(fran)
-        if leaf != fran:
-            folders = _collect_search_dirs(leaf) + folders
+        folders = (
+            _collect_search_dirs(leaf)
+            if leaf != fran
+            else _collect_search_dirs(fran)
+        )
         hits = _pick_motion_or_still(folders, portrait=portrait, prefer_photo=False)
         if not hits:
             continue
         hit = random.choice(hits)
         if "exclusive" in hit.as_posix().casefold() and not nsfw_unlocked:
             continue
-        icon_url = logo_url = None
-        art = fran / "[Artwork]"
-        if art.is_dir():
-            logo_f = _exact_stem_file(art, "logo")
-            icon_f = _exact_stem_file(art, "icon")
-            logo_url = _media_url(logo_f, media_root) if logo_f else None
-            icon_url = _media_url(icon_f, media_root) if icon_f else None
+        resolved = _work_leaf_under_franchise(hit, fran) or leaf
+        label = _brand_label_for_entity(fran, resolved)
+        if key is None:
+            key = label.casefold()
+            if key in seen:
+                continue
+        icon_url, logo_url = _branding_urls_for_entity(
+            fran,
+            resolved,
+            media_root,
+            year=_year_from_media_path(hit),
+        )
         slides.append(
             _slide(
                 hit,

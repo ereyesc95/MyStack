@@ -48,7 +48,6 @@ import {
 } from "../../leafOwnership";
 import { clearMediaTheme } from "../../mediaTheme";
 import { wrappedSeasonYear } from "../../moduleWrappedCache";
-import MyStackIcon from "../MyStackIcon";
 import {
   pushMoviesCatalogRoute,
   pushMoviesRootRoute,
@@ -73,9 +72,9 @@ import type {
   Universe,
 } from "../../types";
 import {
-  isMobilePortraitLayout,
-  useDeviceLayout,
+  usePortraitMenuChrome,
 } from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
 import AppMenu from "../AppMenu";
 import ManageCatalogModal from "../ManageCatalogModal";
 import CardOrientationPicker from "../CardOrientationPicker";
@@ -215,10 +214,7 @@ export default function MoviesModule({
   onOpenUniversePage,
   onBackToPhotos,
 }: Props) {
-  const deviceLayout = useDeviceLayout();
-  const portraitMenuChrome =
-    isMobilePortraitLayout(deviceLayout) ||
-    deviceLayout === "tablet-portrait";
+  const portraitMenuChrome = usePortraitMenuChrome();
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const wrappedYear = wrappedSeasonYear();
   const [homeAudioPlaying, setHomeAudioPlaying] = useState(false);
@@ -375,11 +371,14 @@ export default function MoviesModule({
     []
   );
 
+  const catalogLoadSeq = useRef(0);
   const loadCatalog = useCallback(() => {
+    const seq = ++catalogLoadSeq.current;
     setCatalogLoading(true);
     const letterScoped = filterMode === "name" && Boolean(letter);
     void fetchMoviesCatalog(letterScoped ? { letter } : undefined)
       .then((res) => {
+        if (seq !== catalogLoadSeq.current) return;
         setFranchises(res.franchises || []);
         setFilms(res.films || []);
         if (res.letters?.length) setCatalogLetters(res.letters);
@@ -399,8 +398,13 @@ export default function MoviesModule({
           );
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setCatalogLoading(false));
+      .catch((e) => {
+        if (seq !== catalogLoadSeq.current) return;
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (seq === catalogLoadSeq.current) setCatalogLoading(false);
+      });
     void fetchMoviesFilterOptions()
       .then(setFilterOptions)
       .catch(() => setFilterOptions(null));
@@ -1409,19 +1413,10 @@ export default function MoviesModule({
               }}
             />
             {showHomeWrapped && !portraitMenuChrome ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             <AppMenu
               onImport={onImport}
@@ -1449,19 +1444,11 @@ export default function MoviesModule({
                 portraitMenuChrome ? (
                   <>
                     {showHomeWrapped ? (
-                      <button
-                        type="button"
-                        className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                        title={`${wrappedYear} Wrapped`}
-                        aria-label={`${wrappedYear} Wrapped`}
+                      <ModuleWrappedButton
+                        year={wrappedYear!}
+                        variant="menu"
                         onClick={() => setWrappedOpen(true)}
-                      >
-                        <MyStackIcon
-                          className="music-home-wrapped-btn__mark menu-item-icon"
-                          size={15}
-                        />
-                        {`${wrappedYear} Wrapped`}
-                      </button>
+                      />
                     ) : null}
                     {tab === "catalog" ? (
                       <button

@@ -37,7 +37,13 @@ export function useTopBarHoverPicker() {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      // Return focus to the toggle so keyboard browse stays stable.
+      const toggle = rootRef.current?.querySelector<HTMLElement>(
+        "button.card-orientation-toggle, button.catalog-orientation-toggle, button[aria-haspopup='menu']"
+      );
+      toggle?.focus();
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);

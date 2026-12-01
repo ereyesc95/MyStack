@@ -15,7 +15,7 @@ type Props = {
   onDone: (path: string) => void;
   onClose?: () => void;
   onSwitchProfile?: () => void;
-  /** When true, open directly on the create-library panel. */
+  /** When true, open directly on the create-library tab. */
   initialMode?: "choose" | "create";
 };
 
@@ -56,13 +56,7 @@ export default function MediaSourceModal({
     };
   }, []);
 
-  const heading =
-    title ??
-    (required
-      ? "Welcome to MyStack"
-      : mode === "create"
-        ? "Create media library"
-        : "Choose source folder");
+  const heading = title ?? (required ? "Welcome to MyStack" : "Media folder");
 
   async function handlePickExisting() {
     setError(null);
@@ -120,12 +114,22 @@ export default function MediaSourceModal({
     }
   }
 
+  function switchTab(next: "choose" | "create") {
+    if (busy || next === mode) return;
+    setError(null);
+    setManualPath("");
+    setMode(next);
+  }
+
   return (
     <div
       className="modal-backdrop"
       onClick={required ? undefined : onClose}
     >
-      <div className="modal-panel modal-panel--welcome" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-panel modal-panel--welcome modal-panel--media-folder"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-panel-header">
           <h3>{heading}</h3>
           {!required && onClose && (
@@ -142,9 +146,9 @@ export default function MediaSourceModal({
         </div>
         {!canConfigure ? (
           <>
-            <p className="muted">
+            <p className="muted media-folder__lead">
               The media library has not been configured yet. Switch to the{" "}
-              <strong>Admin</strong> profile and use Setup → Choose source.
+              <strong>Admin</strong> profile and use Setup → Media folder.
             </p>
             {onSwitchProfile && (
               <button
@@ -156,112 +160,114 @@ export default function MediaSourceModal({
               </button>
             )}
           </>
-        ) : mode === "create" ? (
+        ) : (
           <>
-            <p className="muted">
-              Pick a parent folder. MyStack creates <code>Media</code> and the
-              module folders inside it.
-            </p>
-            {suggestedParent ? (
+            <div className="media-folder__tabs" role="tablist" aria-label="Media folder">
               <button
                 type="button"
-                className="btn btn--primary welcome-pick-btn"
-                onClick={() => void handleCreateAtParent(suggestedParent)}
+                role="tab"
+                aria-selected={mode === "choose"}
+                className={mode === "choose" ? "active" : undefined}
+                onClick={() => switchTab("choose")}
                 disabled={busy}
               >
-                {busy
-                  ? "Creating…"
-                  : `Create in Documents (${suggestedParent})`}
+                Existing
               </button>
-            ) : null}
-            <button
-              type="button"
-              className={`btn welcome-pick-btn${suggestedParent ? "" : " btn--primary"}`}
-              onClick={() => void handlePickCreate()}
-              disabled={busy}
-            >
-              {busy ? "Waiting for folder…" : "Browse for parent folder…"}
-            </button>
-            <p className="muted welcome-or">or paste a parent path</p>
-            <div className="modal-search-row">
-              <input
-                value={manualPath}
-                onChange={(e) => setManualPath(e.target.value)}
-                placeholder={suggestedParent || "C:\\Users\\you\\Documents"}
-                disabled={busy}
-                onKeyDown={(e) =>
-                  e.key === "Enter" && void handleCreateAtParent(manualPath)
-                }
-              />
               <button
                 type="button"
-                className="btn"
-                onClick={() => void handleCreateAtParent(manualPath)}
-                disabled={busy || !manualPath.trim()}
+                role="tab"
+                aria-selected={mode === "create"}
+                className={mode === "create" ? "active" : undefined}
+                onClick={() => switchTab("create")}
+                disabled={busy}
               >
                 Create
               </button>
             </div>
-            <button
-              type="button"
-              className="btn welcome-secondary-btn"
-              onClick={() => {
-                setError(null);
-                setManualPath("");
-                setMode("choose");
-              }}
-              disabled={busy}
-            >
-              Use an existing library instead
-            </button>
-          </>
-        ) : (
-          <>
-            {required ? (
-              <p className="muted">
-                Choose an existing library, or create a new one.
-              </p>
+            {mode === "create" ? (
+              <>
+                <p className="muted media-folder__lead">
+                  Pick a parent folder. MyStack creates <code>Media</code> and
+                  the module folders inside it.
+                </p>
+                {suggestedParent ? (
+                  <button
+                    type="button"
+                    className="btn btn--primary welcome-pick-btn"
+                    onClick={() => void handleCreateAtParent(suggestedParent)}
+                    disabled={busy}
+                  >
+                    {busy ? "Creating…" : "Create in Documents"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`btn welcome-pick-btn${
+                    suggestedParent ? "" : " btn--primary"
+                  }`}
+                  onClick={() => void handlePickCreate()}
+                  disabled={busy}
+                >
+                  {busy ? "Waiting for folder…" : "Browse for parent folder…"}
+                </button>
+                <p className="muted welcome-or">or paste a parent path</p>
+                <div className="modal-search-row">
+                  <input
+                    value={manualPath}
+                    onChange={(e) => setManualPath(e.target.value)}
+                    placeholder={suggestedParent || "C:\\Users\\you\\Documents"}
+                    disabled={busy}
+                    onKeyDown={(e) =>
+                      e.key === "Enter" && void handleCreateAtParent(manualPath)
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleCreateAtParent(manualPath)}
+                    disabled={busy || !manualPath.trim()}
+                  >
+                    Create
+                  </button>
+                </div>
+              </>
             ) : (
-              <p className="muted">Point MyStack at your media library folder.</p>
+              <>
+                <p className="muted media-folder__lead">
+                  {required
+                    ? "Choose an existing library, or create a new one."
+                    : "Point MyStack at your media library folder."}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--primary welcome-pick-btn"
+                  onClick={() => void handlePickExisting()}
+                  disabled={busy}
+                >
+                  {busy ? "Waiting for folder…" : "Browse existing…"}
+                </button>
+                <p className="muted welcome-or">or paste an existing Media path</p>
+                <div className="modal-search-row">
+                  <input
+                    value={manualPath}
+                    onChange={(e) => setManualPath(e.target.value)}
+                    placeholder="C:\Media"
+                    disabled={busy}
+                    onKeyDown={(e) =>
+                      e.key === "Enter" && void handleManualExisting()
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleManualExisting()}
+                    disabled={busy || !manualPath.trim()}
+                  >
+                    Use path
+                  </button>
+                </div>
+              </>
             )}
-            <button
-              type="button"
-              className="btn btn--primary welcome-pick-btn"
-              onClick={() => void handlePickExisting()}
-              disabled={busy}
-            >
-              {busy ? "Waiting for folder…" : "Browse existing…"}
-            </button>
-            <button
-              type="button"
-              className="btn welcome-pick-btn"
-              onClick={() => {
-                setError(null);
-                setManualPath("");
-                setMode("create");
-              }}
-              disabled={busy}
-            >
-              Create new library
-            </button>
-            <p className="muted welcome-or">or paste an existing Media path</p>
-            <div className="modal-search-row">
-              <input
-                value={manualPath}
-                onChange={(e) => setManualPath(e.target.value)}
-                placeholder="C:\Media"
-                disabled={busy}
-                onKeyDown={(e) => e.key === "Enter" && void handleManualExisting()}
-              />
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void handleManualExisting()}
-                disabled={busy || !manualPath.trim()}
-              >
-                Use path
-              </button>
-            </div>
           </>
         )}
         {error && <p className="error-inline">{error}</p>}

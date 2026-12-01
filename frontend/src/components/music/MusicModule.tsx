@@ -81,11 +81,10 @@ import ModuleTopBar, { type MediaOption } from "../ModuleTopBar";
 import type { ArtistOverviewTab, ArtistSection } from "../../types";
 import {
   getStoredCollectionLayout,
-  getStoredReleaseCardLayout,
   saveCollectionLayout,
-  saveReleaseCardLayout,
   type CollectionBrowseLayout,
 } from "../../themes";
+import { useReleaseCardLayout } from "../../releaseCardLayoutStore";
 import ManageArtistsModal from "./ManageArtistsModal";
 import AddPlaylistModal, { markSpotifyCredentialsRepair } from "./AddPlaylistModal";
 import ArtistPage from "./artist/ArtistPage";
@@ -115,7 +114,9 @@ import EventsBrowse, {
   openEventShow,
   type EventsFilters,
 } from "./EventsBrowse";
-import EventsLayoutPicker from "./EventsLayoutPicker";
+import EventsLayoutPicker, {
+  EVENTS_LAYOUT_OPTIONS,
+} from "./EventsLayoutPicker";
 import MerchBrowse, { type MerchBrowseApi } from "./MerchBrowse";
 import MusicCatalogScopeToggle from "./MusicCatalogScopeToggle";
 import MusicHome from "./MusicHome";
@@ -138,12 +139,13 @@ import {
   IconStar,
   IconUniverse,
 } from "../MenuIcons";
-import MyStackIcon from "../MyStackIcon";
 import {
   isMobilePortraitLayout,
+  isPortraitMenuChrome,
   useDeviceLayout,
   usePhoneLayout,
 } from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
 import { wrappedSeasonYear } from "../../listeningWrappedCache";
 import type { EventsCardLayout } from "../../types";
 
@@ -349,9 +351,8 @@ export default function MusicModule({
   const [albumCategories, setAlbumCategories] = useState<string[]>([]);
   const [albumCategory, setAlbumCategory] = useState("");
   const [albumArtistId, setAlbumArtistId] = useState<number | "">("");
-  const [albumCardLayout, setAlbumCardLayout] = useState<ReleaseCardLayout>(
-    () => (userId ? getStoredReleaseCardLayout(userId) : "cover")
-  );
+  const [albumCardLayout, setAlbumCardLayoutPersisted] =
+    useReleaseCardLayout(userId);
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
   const [filterMode, setFilterMode] = useState<
     ArtistFilterMode | AlbumFilterMode
@@ -401,7 +402,7 @@ export default function MusicModule({
   );
   const isPhone = usePhoneLayout();
   const deviceLayout = useDeviceLayout();
-  const portraitMenuChrome = isPhone;
+  const portraitMenuChrome = isPortraitMenuChrome(deviceLayout);
   const wrappedIconOnly = isMobilePortraitLayout(deviceLayout);
   const wrappedYear = wrappedSeasonYear();
   const showHomeWrapped = tab === "home" && wrappedYear != null;
@@ -628,18 +629,6 @@ export default function MusicModule({
     onTab,
     onTourNavigate,
   ]);
-
-  const setAlbumCardLayoutPersisted = useCallback(
-    (next: ReleaseCardLayout) => {
-      setAlbumCardLayout(next);
-      if (userId) saveReleaseCardLayout(userId, next);
-    },
-    [userId]
-  );
-
-  useEffect(() => {
-    if (userId) setAlbumCardLayout(getStoredReleaseCardLayout(userId));
-  }, [userId]);
 
   useEffect(() => {
     if (userId) setCollectionView(getStoredCollectionLayout(userId));
@@ -1610,7 +1599,11 @@ export default function MusicModule({
     !bandId &&
     !showHomePlaybackBg &&
     Boolean(backgroundUrl || backgroundIso);
+  // Hover preview atmosphere follows the live backdrop (cleared on soft-end).
+  // Do not subscribe to previewMediaActive here — that re-render mid-play was
+  // disarming dash-card A/V. Linger glow is blocked in CSS (beat-ready alone = 0).
   const homePreviewBeating = Boolean(previewBackdrop);
+  const showHomeBeatFx = homeBeatPlaying || homePreviewBeating;
 
   return (
     <div
@@ -1621,7 +1614,7 @@ export default function MusicModule({
           ? " music-module--beat-ready"
           : ""
       }${
-        homeBeatPlaying || homePreviewBeating ? " music-module--playing" : ""
+        showHomeBeatFx ? " music-module--playing" : ""
       }`}
     >
       {showHomePlaybackBg ? (
@@ -1644,11 +1637,11 @@ export default function MusicModule({
               }}
             />
           ) : null}
-          <MediaBeatFx />
+          {showHomeBeatFx ? <MediaBeatFx /> : null}
         </div>
       ) : (
         <>
-          {homeBeatActive || homePreviewBeating ? <MediaBeatFx /> : null}
+          {showHomeBeatFx ? <MediaBeatFx /> : null}
           {moduleBackdrop ? (
             <div className="music-module__backdrop" aria-hidden>
               {backgroundIso ? (
@@ -1793,21 +1786,11 @@ export default function MusicModule({
                 </button>
               ) : null}
               {showHomeWrapped && !portraitMenuChrome ? (
-                <button
-                  type="button"
-                  className={`music-home-wrapped-btn${
-                    wrappedIconOnly ? " music-home-wrapped-btn--icon" : ""
-                  }`}
-                  title={`${wrappedYear} Wrapped`}
-                  aria-label={`${wrappedYear} Wrapped`}
+                <ModuleWrappedButton
+                  year={wrappedYear!}
+                  variant={wrappedIconOnly ? "icon" : "bar"}
                   onClick={() => setWrappedOpen(true)}
-                >
-                  <MyStackIcon
-                    className="music-home-wrapped-btn__mark"
-                    size={wrappedIconOnly ? 15 : 13}
-                  />
-                  {wrappedIconOnly ? null : `${wrappedYear} Wrapped`}
-                </button>
+                />
               ) : null}
               <AppMenu
                 onImport={onImport}
@@ -1878,19 +1861,11 @@ export default function MusicModule({
                     (tab === "merch" && isAdmin)) ? (
                     <>
                       {showHomeWrapped ? (
-                        <button
-                          type="button"
-                          className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                          title={`${wrappedYear} Wrapped`}
-                          aria-label={`${wrappedYear} Wrapped`}
+                        <ModuleWrappedButton
+                          year={wrappedYear!}
+                          variant="menu"
                           onClick={() => setWrappedOpen(true)}
-                        >
-                          <MyStackIcon
-                            className="music-home-wrapped-btn__mark menu-item-icon"
-                            size={15}
-                          />
-                          {`${wrappedYear} Wrapped`}
-                        </button>
+                        />
                       ) : null}
                       {showArtistTools ? (
                         <>
@@ -1912,9 +1887,9 @@ export default function MusicModule({
                                 );
                               } else {
                                 const opts: CardOrientation[] = [
-                                  "banner",
-                                  "landscape",
                                   "portrait",
+                                  "landscape",
+                                  "banner",
                                   "round",
                                   "icons",
                                   "list",
@@ -1947,7 +1922,11 @@ export default function MusicModule({
                             {catalogScope === "albums" ||
                             catalogScope === "singles"
                               ? `${albumCardLayout[0]!.toUpperCase()}${albumCardLayout.slice(1)} view`
-                              : `${cardOrientation[0]!.toUpperCase()}${cardOrientation.slice(1)} view`}
+                              : `${
+                                  cardOrientation === "icons"
+                                    ? "Logo"
+                                    : `${cardOrientation[0]!.toUpperCase()}${cardOrientation.slice(1)}`
+                                } view`}
                           </button>
                           <button
                             type="button"
@@ -1981,9 +1960,9 @@ export default function MusicModule({
                           type="button"
                           onClick={() => {
                             const opts: CollectionBrowseLayout[] = [
-                              "list",
                               "cover",
                               "banner",
+                              "list",
                             ];
                             const cur =
                               collectionView === "shelf"
@@ -2010,15 +1989,13 @@ export default function MusicModule({
                           <button
                             type="button"
                             onClick={() => {
-                              const opts = [
-                                "portrait",
-                                "landscape",
-                                "banner",
-                                "cover",
-                                "logos",
-                                "list",
-                              ] as const;
-                              const i = opts.indexOf(eventsCardLayout);
+                              const opts = EVENTS_LAYOUT_OPTIONS.map(
+                                (o) => o.id
+                              );
+                              const i = Math.max(
+                                0,
+                                opts.indexOf(eventsCardLayout)
+                              );
                               setEventsCardLayout(
                                 opts[(i + 1) % opts.length]!
                               );
@@ -2033,7 +2010,11 @@ export default function MusicModule({
                             ) : (
                               <IconCardBanner className="menu-item-icon" />
                             )}
-                            {`${eventsCardLayout[0]!.toUpperCase()}${eventsCardLayout.slice(1)} view`}
+                            {`${
+                              eventsCardLayout === "logos"
+                                ? "Logo"
+                                : `${eventsCardLayout[0]!.toUpperCase()}${eventsCardLayout.slice(1)}`
+                            } view`}
                           </button>
                           <button
                             type="button"
@@ -2122,6 +2103,7 @@ export default function MusicModule({
           backLabel={liveShowsReturnTab === "events" ? "EVENTS" : "PLAYLISTS"}
           userId={userId}
           isAdmin={isAdmin}
+          cardOrientation={cardOrientation}
           onBack={() => setCatalogLiveShowsOpen(false)}
           onOpenPlaylist={() => {}}
           onOpenRelease={(bid, rid) => {
@@ -2201,6 +2183,7 @@ export default function MusicModule({
           userPlaylistId={playlistId!}
           userId={userId}
           isAdmin={isAdmin}
+          cardOrientation={cardOrientation}
           onBack={() => onPlaylist(undefined)}
           onPlaylistDeleted={reloadPlaylists}
           onOpenPlaylist={(key) => {
@@ -2302,6 +2285,7 @@ export default function MusicModule({
           slug={playlistSlug}
           userId={userId}
           isAdmin={isAdmin}
+          cardOrientation={cardOrientation}
           onBack={() => {
             savePendingAudioCategory(bandId, "playlists");
             pushArtistRoute({

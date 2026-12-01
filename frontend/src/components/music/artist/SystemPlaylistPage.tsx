@@ -75,6 +75,7 @@ import type {
   ArtistPlaylistDetail,
   ArtistPlaylistTrack,
   BandOverview,
+  CardOrientation,
   ReleaseTrackItem,
 } from "../../../types";
 import PlaylistBoot from "../../PlaylistBoot";
@@ -200,6 +201,8 @@ type Props = {
   catalogLiveShows?: boolean;
   /** Back button label when opened from Events / Playlists. */
   backLabel?: string;
+  /** Match artist-page overview cache key (covers / branding). */
+  cardOrientation?: CardOrientation;
 };
 
 function dedupeMusicVideoTracks(tracks: ArtistPlaylistTrack[]): ArtistPlaylistTrack[] {
@@ -370,10 +373,12 @@ export default function SystemPlaylistPage({
   onEditProfile,
   catalogLiveShows = false,
   backLabel = "Playlists",
+  cardOrientation = "landscape",
 }: Props) {
   const isUserPlaylist = userPlaylistId != null;
   const isGlobalLiveShows = catalogLiveShows && slug === "live-shows";
   const isLiveShowsPlaylist = !isUserPlaylist && slug === "live-shows";
+  const overviewOrientation = cardOrientation;
   const layout = useDeviceLayout();
   const mobilePortrait = isMobilePortraitLayout(layout);
   const tabletPortrait = layout === "tablet-portrait";
@@ -463,7 +468,8 @@ export default function SystemPlaylistPage({
     Boolean(globalMusic.playing && globalMusic.current?.path === playingPath)
   );
 
-  const overview = bandId != null ? getCachedOverview(bandId, "landscape") : null;
+  const overview =
+    bandId != null ? getCachedOverview(bandId, overviewOrientation) : null;
 
   const openPersonName = useCallback(
     async (name: string) => {
@@ -490,8 +496,8 @@ export default function SystemPlaylistPage({
   );
 
   useEffect(() => {
-    if (bandId != null) void prefetchBandOverview(bandId, "landscape");
-  }, [bandId]);
+    if (bandId != null) void prefetchBandOverview(bandId, overviewOrientation);
+  }, [bandId, overviewOrientation]);
 
   useEffect(() => {
     if (isUserPlaylist) {
@@ -1469,7 +1475,10 @@ export default function SystemPlaylistPage({
         ).trim();
         if (bandFromTrack) {
           try {
-            const ov = await prefetchBandOverview(bandFromTrack, "landscape");
+            const ov = await prefetchBandOverview(
+              bandFromTrack,
+              overviewOrientation
+            );
             if (cancelled) return;
             applyOverview(
               bandFromTrack,
@@ -1489,7 +1498,7 @@ export default function SystemPlaylistPage({
             if (resolved.band_id) {
               const ov = await prefetchBandOverview(
                 resolved.band_id,
-                "landscape"
+                overviewOrientation
               );
               if (cancelled) return;
               applyOverview(
@@ -1531,7 +1540,10 @@ export default function SystemPlaylistPage({
           const resolved = await resolveArtistName(performerName);
           if (cancelled) return;
           if (resolved.band_id) {
-            const performerOverview = await prefetchBandOverview(resolved.band_id, "landscape");
+            const performerOverview = await prefetchBandOverview(
+              resolved.band_id,
+              overviewOrientation
+            );
             if (cancelled) return;
             applyOverview(
               resolved.band_id,
@@ -1568,12 +1580,15 @@ export default function SystemPlaylistPage({
       }
 
       try {
-        const pageOverview = await prefetchBandOverview(bandId, "landscape");
+        const pageOverview = await prefetchBandOverview(
+          bandId,
+          overviewOrientation
+        );
         if (cancelled) return;
         applyOverview(bandId, pageOverview.name, pageOverview, true);
       } catch {
         if (!cancelled) {
-          const cached = getCachedOverview(bandId, "landscape");
+          const cached = getCachedOverview(bandId, overviewOrientation);
           const branding = eraBrandingFromOverview(cached, brandDateIso);
           setPanelBrand({
             bandId,
@@ -1595,6 +1610,7 @@ export default function SystemPlaylistPage({
     bandId,
     brandDateIso,
     isUserPlaylist,
+    overviewOrientation,
     playingTrack,
     showTrackPanel,
     trackPerformerName,

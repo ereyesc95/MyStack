@@ -68,7 +68,6 @@ import type {
   Universe,
 } from "../../types";
 import AppMenu from "../AppMenu";
-import MyStackIcon from "../MyStackIcon";
 import CardOrientationPicker from "../CardOrientationPicker";
 import ManageCatalogModal from "../ManageCatalogModal";
 import OrganizeLooseRomsModal from "./OrganizeLooseRomsModal";
@@ -91,7 +90,12 @@ import {
   isGamesMobileGated,
   isMobileAllowedPlatform,
 } from "../../gamesMobile";
-import { isPhoneLayout, useDeviceLayout } from "../../usePhoneLayout";
+import {
+  isPortraitMenuChrome,
+  useDeviceLayout,
+} from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
+import BrowseEmptyState from "../BrowseEmptyState";
 import PhysicalCollectionBrowse, {
   type PhysicalCollectionBrowseApi,
 } from "../PhysicalCollectionBrowse";
@@ -245,7 +249,7 @@ export default function GamesModule({
   const physicalManageRef = useRef<PhysicalCollectionBrowseApi | null>(null);
   const mediaChrome = useMediaCollectionsChrome("games", userId, syncTick);
   const deviceLayout = useDeviceLayout();
-  const portraitMenuChrome = isPhoneLayout(deviceLayout);
+  const portraitMenuChrome = isPortraitMenuChrome(deviceLayout);
   const mobileGated = isGamesMobileGated(deviceLayout);
 
   useEffect(() => {
@@ -336,11 +340,14 @@ export default function GamesModule({
     }
   }, [catalogScope, platformFilter, filterMode]);
 
+  const catalogLoadSeq = useRef(0);
   const loadCatalog = useCallback(() => {
+    const seq = ++catalogLoadSeq.current;
     setCatalogLoading(true);
     const letterScoped = filterMode === "name" && Boolean(letter);
     void fetchGamesCatalog(letterScoped ? { letter } : undefined)
       .then((c) => {
+        if (seq !== catalogLoadSeq.current) return;
         setFranchises(c.franchises || []);
         setGames(c.games || c.films || []);
         if (c.letters?.length) setCatalogLetters(c.letters);
@@ -357,8 +364,13 @@ export default function GamesModule({
           }))
         );
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setCatalogLoading(false));
+      .catch((e) => {
+        if (seq !== catalogLoadSeq.current) return;
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (seq === catalogLoadSeq.current) setCatalogLoading(false);
+      });
   }, [filterMode, letter]);
 
   const loadDashboard = useCallback((force = false) => {
@@ -776,7 +788,7 @@ export default function GamesModule({
                 />
               }
             />
-            <div className="artist-browse-empty" style={{ padding: "2rem 1.25rem" }}>
+            <BrowseEmptyState className="artist-section-empty">
               <p>
                 {game?.title || "This game"} is not available on this device.
               </p>
@@ -802,7 +814,7 @@ export default function GamesModule({
               >
                 Back to Games
               </button>
-            </div>
+            </BrowseEmptyState>
           </div>
         );
       }
@@ -1295,19 +1307,10 @@ export default function GamesModule({
               }}
             />
             {showHomeWrapped && !portraitMenuChrome ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             <AppMenu
               onImport={onImport}
@@ -1349,19 +1352,11 @@ export default function GamesModule({
               }
               menuChrome={
                 portraitMenuChrome && showHomeWrapped ? (
-                  <button
-                    type="button"
-                    className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                    title={`${wrappedYear} Wrapped`}
-                    aria-label={`${wrappedYear} Wrapped`}
+                  <ModuleWrappedButton
+                    year={wrappedYear!}
+                    variant="menu"
                     onClick={() => setWrappedOpen(true)}
-                  >
-                    <MyStackIcon
-                      className="music-home-wrapped-btn__mark menu-item-icon"
-                      size={15}
-                    />
-                    {`${wrappedYear} Wrapped`}
-                  </button>
+                  />
                 ) : null
               }
             />

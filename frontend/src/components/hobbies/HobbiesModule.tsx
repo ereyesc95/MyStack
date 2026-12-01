@@ -61,10 +61,6 @@ import { wrappedSeasonYear } from "../../moduleWrappedCache";
 import { saveReleaseReferrer } from "../../musicRoute";
 import type { CardOrientation, ModuleWrappedItem } from "../../types";
 import {
-  getStoredHobbiesOrientation,
-  saveHobbiesOrientation,
-} from "../../themes";
-import {
   getGlobalMusicSnapshot,
   subscribeGlobalMusic,
 } from "../../globalMusicPlayer";
@@ -73,11 +69,11 @@ import {
   PlaybackCoverAtmosphere,
   useModuleHomeBeatPulse,
 } from "../../usePlaybackCoverBg";
-import { usePhoneLayout } from "../../usePhoneLayout";
+import { usePortraitMenuChrome } from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
 import type { MediaOption } from "../ModuleTopBar";
 import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
-import MyStackIcon from "../MyStackIcon";
 import CardOrientationPicker from "../CardOrientationPicker";
 import FilterBarDropdown from "../FilterBarDropdown";
 import ModalPortal from "../ModalPortal";
@@ -270,6 +266,9 @@ type Props = {
   onImport?: () => void;
   onSync?: () => void;
   onChooseSource?: () => void;
+  /** Shared subject-card orientation (same pref as media catalogs). */
+  cardOrientation?: CardOrientation;
+  onSetOrientation?: (next: CardOrientation) => void;
 };
 
 type HubIdentityTarget =
@@ -427,6 +426,8 @@ export default function HobbiesModule({
   onSwitchProfile,
   onEditProfile,
   onImport,
+  cardOrientation = "round",
+  onSetOrientation,
   onSync,
   onChooseSource,
 }: Props) {
@@ -444,7 +445,7 @@ export default function HobbiesModule({
   const [activeHubTab, setActiveHubTab] = useState<HobbiesHubTab>(hubTab);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const wrappedYear = wrappedSeasonYear();
-  const isPhone = usePhoneLayout();
+  const portraitMenuChrome = usePortraitMenuChrome();
   const showHomeWrapped =
     wrappedYear != null && activeId == null && activeHubTab === "home";
   const [collectionMenu, setCollectionMenu] =
@@ -475,16 +476,6 @@ export default function HobbiesModule({
     enabled: beatHasSrc || activeId == null,
     playing: beatPlaying,
   });
-  const [cardOrientation, setCardOrientation] = useState<CardOrientation>(() =>
-    profile?.user_id != null
-      ? getStoredHobbiesOrientation(profile.user_id)
-      : "round"
-  );
-
-  function setHubOrientation(next: CardOrientation) {
-    setCardOrientation(next);
-    if (profile?.user_id != null) saveHobbiesOrientation(profile.user_id, next);
-  }
 
   function openCollectionEditor(
     target: "new" | HobbyCollection,
@@ -771,26 +762,19 @@ export default function HobbiesModule({
         menu={
           <>
             {busy ? <span className="status-bar module-top-bar__status">{busy}</span> : null}
-            {activeId == null && activeHubTab === "home" ? (
+            {activeId == null &&
+            activeHubTab === "home" &&
+            onSetOrientation ? (
               <CardOrientationPicker
                 value={cardOrientation}
-                onChange={setHubOrientation}
+                onChange={onSetOrientation}
               />
             ) : null}
-            {showHomeWrapped && !isPhone ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+            {showHomeWrapped && !portraitMenuChrome ? (
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             {showFranchiseAudio ? (
               <ModuleHomeAudioPlayer
@@ -840,20 +824,12 @@ export default function HobbiesModule({
               onSync={onSync ?? (() => {})}
               onChooseSource={onChooseSource}
               menuChrome={
-                isPhone && showHomeWrapped ? (
-                  <button
-                    type="button"
-                    className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                    title={`${wrappedYear} Wrapped`}
-                    aria-label={`${wrappedYear} Wrapped`}
+                portraitMenuChrome && showHomeWrapped ? (
+                  <ModuleWrappedButton
+                    year={wrappedYear!}
+                    variant="menu"
                     onClick={() => setWrappedOpen(true)}
-                  >
-                    <MyStackIcon
-                      className="music-home-wrapped-btn__mark menu-item-icon"
-                      size={15}
-                    />
-                    {`${wrappedYear} Wrapped`}
-                  </button>
+                  />
                 ) : null
               }
               onNewHobbyCollection={

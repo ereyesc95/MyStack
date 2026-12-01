@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { displayVideoDate } from "../utils/videoMedia";
-import ModalPortal from "./ModalPortal";
+import { openLocalMediaFile } from "../api";
 import {
   clearNowPlaying,
   setNowPlaying,
@@ -8,16 +7,23 @@ import {
 } from "../mediaSession";
 import { setLocalVideoOpen } from "../localVideoGate";
 import {
+  displayVideoDate,
   getLocalVideoOpener,
   setLocalVideoOpener,
+  youtubeEmbedUrl,
+  youtubeVideoId,
   type LocalVideoRequest,
 } from "../utils/videoMedia";
+import ModalPortal from "./ModalPortal";
 
 function metaSecondLine(req: LocalVideoRequest): string {
   const artist = (req.artist || "").trim();
+  const album = (req.album || "").trim();
   const director = (req.director || "").trim();
-  const date = displayVideoDate(req.releaseDate) || (req.releaseDate || "").trim();
+  const date =
+    displayVideoDate(req.releaseDate) || (req.releaseDate || "").trim();
   const extras: string[] = [];
+  if (album) extras.push(album);
   if (director) extras.push(director);
   if (date) extras.push(date);
   if (!artist && extras.length === 0) return "";
@@ -26,19 +32,47 @@ function metaSecondLine(req: LocalVideoRequest): string {
   return `${artist} · ${extras.join(" · ")}`;
 }
 
+async function fallbackOpen(req: LocalVideoRequest): Promise<void> {
+  const path = (req.mediaPath || "").trim();
+  if (path) {
+    try {
+      await openLocalMediaFile(path);
+      return;
+    } catch {
+      /* fall through */
+    }
+  }
+  const url = (req.url || "").trim();
+  if (!url) return;
+  const yt = youtubeVideoId(url);
+  if (yt) {
+    window.open(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(yt)}&autoplay=1`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 /**
- * In-app fullscreen player for local music videos so Media Session can show
- * title/artist/artwork instead of a raw browser tab.
+ * Shared fullscreen player for library files, remote http(s), and YouTube.
+ * Media Session metadata for file playback; unplayable files fall back to OS.
  */
 export default function LocalVideoPlayerHost() {
   const [req, setReq] = useState<LocalVideoRequest | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const reqRef = useRef<LocalVideoRequest | null>(null);
+  const fallbackBusy = useRef(false);
   reqRef.current = req;
 
   useEffect(() => {
     const prev = getLocalVideoOpener();
-    setLocalVideoOpener((next) => setReq(next));
+    setLocalVideoOpener((next) => {
+      fallbackBusy.current = false;
+      setReq(next);
+    });
     return () => setLocalVideoOpener(prev);
   }, []);
 
@@ -49,6 +83,10 @@ export default function LocalVideoPlayerHost() {
 
   useEffect(() => {
     if (!req) {
+      clearNowPlaying();
+      return;
+    }
+    if (youtubeVideoId(req.url)) {
       clearNowPlaying();
       return;
     }
@@ -84,10 +122,12 @@ export default function LocalVideoPlayerHost() {
   const hasPrev = index > 0;
   const hasNext = index >= 0 && index < playlist.length - 1;
   const secondLine = metaSecondLine(req);
+  const embed = youtubeEmbedUrl(req.url);
 
   const goTo = (nextIndex: number) => {
     const item = playlist[nextIndex];
     if (!item?.url) return;
+    fallbackBusy.current = false;
     setReq({
       ...item,
       playlist,
@@ -95,8 +135,19 @@ export default function LocalVideoPlayerHost() {
     });
   };
 
+  const close = () => setReq(null);
+
+  const handleMediaError = () => {
+    if (fallbackBusy.current || !reqRef.current) return;
+    fallbackBusy.current = true;
+    const current = reqRef.current;
+    void fallbackOpen(current).finally(() => {
+      setReq(null);
+    });
+  };
+
   return (
-    <ModalPortal onClose={() => setReq(null)}>
+    <ModalPortal onClose={close}>
       <div
         className="local-video-player"
         onMouseDown={(e) => e.stopPropagation()}
@@ -105,7 +156,7 @@ export default function LocalVideoPlayerHost() {
           type="button"
           className="local-video-player__close"
           aria-label="Close"
-          onClick={() => setReq(null)}
+          onClick={close}
         >
           ×
         </button>
@@ -129,34 +180,48 @@ export default function LocalVideoPlayerHost() {
             ›
           </button>
         ) : null}
-        <video
-          key={req.url}
-          ref={(el) => {
-            videoRef.current = el;
-            if (!el || !reqRef.current) return;
-            const info: NowPlayingInfo = {
-              title: reqRef.current.title || "Video",
-              artist: reqRef.current.artist || null,
-              album: reqRef.current.album || null,
-              artworkUrl: reqRef.current.artworkUrl || null,
-            };
-            setNowPlaying(info, {
-              element: el,
-              handlers: {
-                play: () => void el.play().catch(() => {}),
-                pause: () => el.pause(),
-                seekTo: (seconds) => {
-                  el.currentTime = seconds;
+        {embed ? (
+          <iframe
+            key={embed}
+            className="local-video-player__embed"
+            src={embed}
+            title={req.title || "YouTube video"}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <video
+            key={req.url}
+            ref={(el) => {
+              videoRef.current = el;
+              if (!el || !reqRef.current) return;
+              if (youtubeVideoId(reqRef.current.url)) return;
+              const info: NowPlayingInfo = {
+                title: reqRef.current.title || "Video",
+                artist: reqRef.current.artist || null,
+                album: reqRef.current.album || null,
+                artworkUrl: reqRef.current.artworkUrl || null,
+              };
+              setNowPlaying(info, {
+                element: el,
+                handlers: {
+                  play: () => void el.play().catch(() => {}),
+                  pause: () => el.pause(),
+                  seekTo: (seconds) => {
+                    el.currentTime = seconds;
+                  },
                 },
-              },
-            });
-          }}
-          className="local-video-player__video"
-          src={req.url}
-          controls
-          autoPlay
-          playsInline
-        />
+              });
+            }}
+            className="local-video-player__video"
+            src={req.url}
+            controls
+            autoPlay
+            playsInline
+            onError={handleMediaError}
+          />
+        )}
         <div className="local-video-player__meta">
           <p className="local-video-player__title">{req.title || "Video"}</p>
           {secondLine ? (
@@ -166,10 +231,13 @@ export default function LocalVideoPlayerHost() {
                   <span className="local-video-player__artist-name">
                     {req.artist.trim()}
                   </span>
-                  {(req.director?.trim() || req.releaseDate?.trim()) && (
+                  {(req.album?.trim() ||
+                    req.director?.trim() ||
+                    req.releaseDate?.trim()) && (
                     <span className="local-video-player__artist-extra">
                       {" · "}
                       {[
+                        req.album?.trim(),
                         req.director?.trim(),
                         displayVideoDate(req.releaseDate) ||
                           req.releaseDate?.trim(),

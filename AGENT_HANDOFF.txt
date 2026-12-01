@@ -213,7 +213,10 @@ Profiles / admin:
   NSFW unlock is a session flag from admin_nsfw_password.
 
 Playback:
-  Mini audio player; optional play-videos-locally (opens OS player vs browser).
+  Mini audio player; Setup toggle Play videos locally (OS player) vs
+  Play videos in app (shared LocalVideoPlayer overlay: library files, openings/
+  endings, trailers, YouTube embed; prev/next; decode failure → OS player).
+  Any video open pauses global music. Phone always uses in-app path.
   Media URLs: /api/media/file?path=…&v={mtime}
 
 
@@ -352,7 +355,7 @@ Done / mature:
   Franchise index Phases 1–5 (aliases/overrides)
   Soundtrack-bridge / franchise MUSIC tab
   Franchise artwork home + Games earliest [Artwork]
-  Admin Setup (library path, API creds UI/export, profiles, play-videos locally)
+  Admin Setup (library path, API creds UI/export, profiles, play locally vs in-app)
   Films title letters; empty leaf tab hiding; Browser≠Flash
 
 Optional later:
@@ -389,6 +392,12 @@ F. Repo rename
 G. Earlier admin/setup (still in tree)
   Admin Setup provider, API credentials modal/export, play_videos_locally +
   /api/media/open-local, Manage Catalog movie nest wording.
+
+H. In-app video overlay (2026-12)
+  Setup: Play videos locally (OS) vs Play videos in app (LocalVideoPlayerHost).
+  openCatalogVideo / openTrackVideo → overlay for files + YouTube embed;
+  episode / openings-endings / music-video prev-next; decode fail → OS;
+  global music pauses on any video open. Phone forces in-app path.
 
 
 ================================================================================

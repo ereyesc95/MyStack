@@ -845,9 +845,12 @@ const SystemPlaylistTracklist = forwardRef<SystemPlaylistTracklistHandle, Props>
       const items: LocalVideoPlaylistItem[] = [];
       for (const t of tracks) {
         const local = t.local_video_path?.trim();
-        if (!local) continue;
+        const web = (t.video_url || t.youtube_url || "").trim();
+        const url = local ? localVideoOpenUrl(local) : web;
+        if (!url) continue;
         items.push({
-          url: localVideoOpenUrl(local),
+          url,
+          mediaPath: local || null,
           title: trackMainTitle(t.title) || t.title,
           artist: t.artist_name || artistName || null,
           album: t.album_title || null,
@@ -860,18 +863,14 @@ const SystemPlaylistTracklist = forwardRef<SystemPlaylistTracklistHandle, Props>
     };
 
     const handleMusicVideoRow = (track: ArtistPlaylistTrack) => {
+      const local = track.local_video_path?.trim() || null;
       const url =
-        (track.local_video_path
-          ? localVideoOpenUrl(track.local_video_path)
-          : null) ??
+        (local ? localVideoOpenUrl(local) : null) ??
         track.video_url ??
         track.youtube_url;
       if (!url) return;
       const playlist = musicVideoPlaylistItems();
-      const playUrl =
-        (track.local_video_path
-          ? localVideoOpenUrl(track.local_video_path)
-          : null) ?? url;
+      const playUrl = local ? localVideoOpenUrl(local) : url;
       const playlistIndex = playlist.findIndex((item) => item.url === playUrl);
       openTrackVideo(url, onPausePlayback, {
         title: trackMainTitle(track.title) || track.title,
@@ -880,6 +879,7 @@ const SystemPlaylistTracklist = forwardRef<SystemPlaylistTracklistHandle, Props>
         artworkUrl: track.cover_url || null,
         director: track.video_director || null,
         releaseDate: track.video_release_date || track.video_release_year || null,
+        mediaPath: local,
         playlist: playlistIndex >= 0 ? playlist : undefined,
         playlistIndex: playlistIndex >= 0 ? playlistIndex : undefined,
       });

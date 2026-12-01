@@ -44,11 +44,15 @@ import {
   PlaybackCoverAtmosphere,
   useModuleHomeBeatPulse,
 } from "../../usePlaybackCoverBg";
-import { usePhoneLayout } from "../../usePhoneLayout";
+import {
+  usePhoneLayout,
+  usePortraitMenuChrome,
+} from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
+import BrowseEmptyState from "../BrowseEmptyState";
 import type { MediaOption } from "../ModuleTopBar";
 import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
-import MyStackIcon from "../MyStackIcon";
 import ModuleWrapped, {
   type ModuleWrappedBrowseTarget,
 } from "../ModuleWrapped";
@@ -402,6 +406,7 @@ export default function PhotosModule({
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const wrappedYear = wrappedSeasonYear();
   const isPhone = usePhoneLayout();
+  const portraitMenuChrome = usePortraitMenuChrome();
   const showHomeWrapped = viewTab === "home" && wrappedYear != null;
 
   useEffect(() => {
@@ -1050,20 +1055,11 @@ export default function PhotosModule({
                 }}
               />
             ) : null}
-            {showHomeWrapped && !isPhone ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+            {showHomeWrapped && !portraitMenuChrome ? (
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             <AppMenu
               onImport={onImport}
@@ -1086,20 +1082,12 @@ export default function PhotosModule({
                   : undefined
               }
               menuChrome={
-                isPhone && showHomeWrapped ? (
-                  <button
-                    type="button"
-                    className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                    title={`${wrappedYear} Wrapped`}
-                    aria-label={`${wrappedYear} Wrapped`}
+                portraitMenuChrome && showHomeWrapped ? (
+                  <ModuleWrappedButton
+                    year={wrappedYear!}
+                    variant="menu"
                     onClick={() => setWrappedOpen(true)}
-                  >
-                    <MyStackIcon
-                      className="music-home-wrapped-btn__mark menu-item-icon"
-                      size={15}
-                    />
-                    {`${wrappedYear} Wrapped`}
-                  </button>
+                  />
                 ) : null
               }
             />
@@ -1129,10 +1117,10 @@ export default function PhotosModule({
           </div>
 
           {yearsReady && !homeYearCards.length && !error ? (
-            <p className="muted module-placeholder">
-              No Photos/YYYY folders yet. Drop jpg/mp4 files under
-              Media/Photos/YYYY/.
-            </p>
+            <BrowseEmptyState
+              className="module-placeholder"
+              message="No Photos/YYYY folders yet. Drop jpg/mp4 files under Media/Photos/YYYY/."
+            />
           ) : null}
         </>
       ) : null}

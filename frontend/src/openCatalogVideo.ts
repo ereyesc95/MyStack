@@ -1,9 +1,16 @@
 import { openLocalMediaFile } from "./api";
+import { globalMusicPause } from "./globalMusicPlayer";
 import {
   franchiseNameFromMediaPath,
   moduleFromMediaPath,
   trackModuleActivity,
 } from "./moduleActivity";
+import {
+  getLocalVideoOpener,
+  isYoutubePlayUrl,
+  openInAppVideo,
+  type LocalVideoPlaylistItem,
+} from "./utils/videoMedia";
 
 export type CatalogVideoActivity = {
   title?: string | null;
@@ -55,7 +62,7 @@ function isExternalHttp(url: string): boolean {
   }
 }
 
-function fileUrlForPath(path: string): string {
+export function fileUrlForPath(path: string): string {
   return `/api/media/file?path=${encodeURIComponent(path)}`;
 }
 
@@ -68,7 +75,8 @@ function seriesLeafFromPath(path: string): { id: string; title: string } | null 
   if (parts.length < 4 || parts[0].toLowerCase() !== "series") return null;
   const raw = parts[3];
   if (!raw) return null;
-  const title = raw.replace(/^\d{4}(?:\.\d{2}(?:\.\d{2})?)?\.\s*/, "").trim() || raw;
+  const title =
+    raw.replace(/^\d{4}(?:\.\d{2}(?:\.\d{2})?)?\.\s*/, "").trim() || raw;
   return { id: raw, title };
 }
 
@@ -101,11 +109,18 @@ function recordCatalogPlayback(
   });
 }
 
+function activityMeta(activity?: CatalogVideoActivity | null) {
+  return {
+    title: activity?.title || null,
+    artist: activity?.groupTitle || activity?.franchiseTitle || null,
+    artworkUrl: activity?.coverUrl || null,
+  };
+}
+
 /**
  * Open a Movies/Series catalog video.
- * - External http(s) links always open in a tab.
- * - When playLocally: OS associated app via open-local; fall back to browser tab.
- * - When not: browser tab (file stream URL).
+ * - playLocally: OS associated app via open-local (falls back to in-app / tab).
+ * - otherwise: in-app overlay (YouTube embed or HTML video); unplayable → OS when path known.
  * Records Series/Movies Wrapped activity on local playback start.
  */
 export async function openCatalogVideo(opts: {
@@ -113,12 +128,28 @@ export async function openCatalogVideo(opts: {
   playPath?: string | null;
   playLocally: boolean;
   activity?: CatalogVideoActivity | null;
+  playlist?: LocalVideoPlaylistItem[];
+  playlistIndex?: number;
 }): Promise<void> {
   const url = (opts.openUrl || "").trim();
   const playPath = (opts.playPath || "").trim() || null;
   if (!url && !playPath) return;
 
+  const meta = activityMeta(opts.activity);
+  const playlist = opts.playlist;
+  const playlistIndex = opts.playlistIndex;
+
   if (url && isExternalHttp(url)) {
+    globalMusicPause();
+    if (!opts.playLocally) {
+      const opened = openInAppVideo({
+        url,
+        ...meta,
+        playlist,
+        playlistIndex,
+      });
+      if (opened) return;
+    }
     openInBrowserTab(url);
     return;
   }
@@ -127,19 +158,69 @@ export async function openCatalogVideo(opts: {
   recordCatalogPlayback(path, opts.activity);
 
   if (opts.playLocally && path) {
+    globalMusicPause();
     try {
       await openLocalMediaFile(path);
       return;
     } catch {
-      /* fall through to browser */
+      /* fall through to in-app / tab */
     }
   }
 
-  if (url && !url.includes("/api/media/open-local")) {
-    openInBrowserTab(url);
+  const streamUrl =
+    path
+      ? fileUrlForPath(path)
+      : url && !url.includes("/api/media/open-local")
+        ? url
+        : path
+          ? fileUrlForPath(path)
+          : "";
+  if (!streamUrl && !path) return;
+
+  const playUrl = streamUrl || (path ? fileUrlForPath(path) : url);
+  if (
+    openInAppVideo({
+      url: playUrl,
+      mediaPath: path,
+      ...meta,
+      playlist,
+      playlistIndex,
+    })
+  ) {
     return;
   }
-  if (path) {
-    openInBrowserTab(fileUrlForPath(path));
-  }
+
+  // Host missing — last resort browser tab.
+  globalMusicPause();
+  if (playUrl) openInBrowserTab(playUrl);
 }
+
+/** Build a prev/next playlist from catalog open URLs / play paths. */
+export function catalogVideoPlaylistItem(opts: {
+  openUrl?: string | null;
+  playPath?: string | null;
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  artworkUrl?: string | null;
+  releaseDate?: string | null;
+}): LocalVideoPlaylistItem | null {
+  const playPath = (opts.playPath || "").trim() || null;
+  const openUrl = (opts.openUrl || "").trim();
+  const path = playPath || (openUrl ? mediaPathFromOpenUrl(openUrl) : null);
+  let url = "";
+  if (path) url = fileUrlForPath(path);
+  else if (openUrl) url = openUrl;
+  if (!url) return null;
+  return {
+    url,
+    mediaPath: path,
+    title: opts.title || null,
+    artist: opts.artist || null,
+    album: opts.album || null,
+    artworkUrl: opts.artworkUrl || null,
+    releaseDate: opts.releaseDate || null,
+  };
+}
+
+export { getLocalVideoOpener, isYoutubePlayUrl };

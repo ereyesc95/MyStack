@@ -11,9 +11,9 @@ import { savePlayVideosLocally } from "./api";
 import { isPhoneLayout, useDeviceLayout } from "./usePhoneLayout";
 
 type PlayVideosContextValue = {
-  /** Saved preference (true = system player). */
+  /** Saved preference (true = OS player; false = in-app overlay). */
   playLocallyPreferred: boolean;
-  /** Effective for opening: false on phone, else preference. */
+  /** Effective for opening: false on phone (always in-app), else preference. */
   playLocally: boolean;
   /** Admin desktop Movies/Series: show hamburger toggle. */
   showMenuToggle: boolean;

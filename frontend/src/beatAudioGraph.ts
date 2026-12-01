@@ -11,8 +11,10 @@ function ensureContext(): AudioContext {
 }
 
 export function resumeBeatAudioContext(): void {
-  const ctx = sharedCtx;
-  if (ctx && ctx.state === "suspended") {
+  // Ensure the shared context exists so a later createMediaElementSource
+  // does not start suspended with nowhere to resume from a prior call.
+  const ctx = ensureContext();
+  if (ctx.state === "suspended") {
     void ctx.resume();
   }
 }

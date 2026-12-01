@@ -67,12 +67,11 @@ import type {
   Universe,
 } from "../../types";
 import {
-  isMobilePortraitLayout,
-  useDeviceLayout,
+  usePortraitMenuChrome,
 } from "../../usePhoneLayout";
+import ModuleWrappedButton from "../ModuleWrappedButton";
 import AddToUniverseModal from "../AddToUniverseModal";
 import AppMenu from "../AppMenu";
-import MyStackIcon from "../MyStackIcon";
 import ManageCatalogModal from "../ManageCatalogModal";
 import CardOrientationPicker from "../CardOrientationPicker";
 import { IconMediaSeries, IconSeriesScope, IconUniverse } from "../MenuIcons";
@@ -359,10 +358,7 @@ export default function SeriesModule({
     Boolean(backgroundUrl || backgroundIso);
 
   const showModuleChrome = !franchiseId;
-  const deviceLayout = useDeviceLayout();
-  const portraitMenuChrome =
-    isMobilePortraitLayout(deviceLayout) ||
-    deviceLayout === "tablet-portrait";
+  const portraitMenuChrome = usePortraitMenuChrome();
   const [homeAudioPlaying, setHomeAudioPlaying] = useState(false);
   const [homeAudioHasSrc, setHomeAudioHasSrc] = useState(false);
   useModuleHomeBeatPulse({
@@ -375,7 +371,9 @@ export default function SeriesModule({
   const showHomeWrapped = tab === "home" && wrappedYear != null;
   const [homeAudioCover, setHomeAudioCover] = useState<string | null>(null);
 
+  const catalogLoadSeq = useRef(0);
   const loadCatalog = useCallback(async () => {
+    const seq = ++catalogLoadSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -385,15 +383,17 @@ export default function SeriesModule({
       const data = await fetchSeriesCatalog(
         letterScoped ? { letter } : undefined
       );
+      if (seq !== catalogLoadSeq.current) return;
       setFranchises(data.franchises);
       const letters = (data as { letters?: string[] }).letters;
       if (Array.isArray(letters) && letters.length) {
         setCatalogLetters(letters);
       }
     } catch (e) {
+      if (seq !== catalogLoadSeq.current) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (seq === catalogLoadSeq.current) setLoading(false);
     }
   }, [filterMode, letter]);
 
@@ -1403,19 +1403,10 @@ export default function SeriesModule({
               />
             ) : null}
             {showHomeWrapped && !portraitMenuChrome ? (
-              <button
-                type="button"
-                className="music-home-wrapped-btn"
-                title={`${wrappedYear} Wrapped`}
-                aria-label={`${wrappedYear} Wrapped`}
+              <ModuleWrappedButton
+                year={wrappedYear!}
                 onClick={() => setWrappedOpen(true)}
-              >
-                <MyStackIcon
-                  className="music-home-wrapped-btn__mark"
-                  size={13}
-                />
-                {`${wrappedYear} Wrapped`}
-              </button>
+              />
             ) : null}
             <AppMenu
               onImport={onImport}
@@ -1446,19 +1437,11 @@ export default function SeriesModule({
                   tab === "catalog") ? (
                   <>
                     {showHomeWrapped ? (
-                      <button
-                        type="button"
-                        className="music-home-wrapped-btn music-home-wrapped-btn--menu"
-                        title={`${wrappedYear} Wrapped`}
-                        aria-label={`${wrappedYear} Wrapped`}
+                      <ModuleWrappedButton
+                        year={wrappedYear!}
+                        variant="menu"
                         onClick={() => setWrappedOpen(true)}
-                      >
-                        <MyStackIcon
-                          className="music-home-wrapped-btn__mark menu-item-icon"
-                          size={15}
-                        />
-                        {`${wrappedYear} Wrapped`}
-                      </button>
+                      />
                     ) : null}
                     {tab === "catalog" ? (
                       <button

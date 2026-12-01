@@ -106,7 +106,7 @@ Code: `backend/app/games_franchise_artwork.py`, `franchise_identity.py`.
 | Files module | Done |
 | Hobbies module | Done |
 | Franchise artwork home + Games earliest `[Artwork]` | Done (2026-11) |
-| Admin Setup (library, API creds, profiles, play-videos locally) | Done |
+| Admin Setup (library, API creds, profiles, play locally vs in-app video) | Done |
 
 ## Layout rules (locked 2026-07+)
 

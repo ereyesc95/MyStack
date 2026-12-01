@@ -20,17 +20,21 @@ export function youtubeVideoId(url: string): string | null {
   return null;
 }
 
+export function youtubeEmbedUrl(url: string): string | null {
+  const id = youtubeVideoId(url);
+  if (!id) return null;
+  return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
+}
+
+/**
+ * Prefer in-app overlay when the host is mounted; otherwise open a watch tab.
+ * Kept for call sites that still import this name.
+ */
 export function openYoutubeFullscreen(url: string, onPause?: () => void): void {
   const raw = (url || "").trim();
   if (!raw) return;
-  onPause?.();
-  const id = youtubeVideoId(raw);
-  if (!id) {
-    if (raw.startsWith("http")) {
-      window.open(raw, "_blank", "noopener,noreferrer");
-    }
-    return;
-  }
-  const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}&autoplay=1`;
-  window.open(watch, "_blank", "noopener,noreferrer");
+  // Lazy import avoids a cycle with videoMedia ↔ youtube during module init.
+  void import("./videoMedia").then(({ openTrackVideo }) => {
+    openTrackVideo(raw, onPause);
+  });
 }

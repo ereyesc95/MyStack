@@ -1,6 +1,7 @@
 import { formatTrackDate } from "../formatDate";
+import { globalMusicPause } from "../globalMusicPlayer";
 import type { TrackYoutubeVideo } from "../types";
-import { openYoutubeFullscreen, youtubeVideoId } from "./youtube";
+import { youtubeEmbedUrl, youtubeVideoId } from "./youtube";
 
 export function localVideoOpenUrl(localPath: string): string {
   const trimmed = localPath.trim();
@@ -57,8 +58,12 @@ export function formatVideoDateIso(raw: string | null | undefined): string {
 
 export type LocalVideoPlaylistItem = {
   url: string;
+  /** Media-root-relative path for OS-player fallback when browser decode fails. */
+  mediaPath?: string | null;
   title?: string | null;
+  /** Show / franchise / artist name. */
   artist?: string | null;
+  /** Season, "Trailer", "Opening", album, etc. */
   album?: string | null;
   artworkUrl?: string | null;
   director?: string | null;
@@ -83,39 +88,74 @@ export function getLocalVideoOpener(): LocalVideoOpener {
   return localVideoOpener;
 }
 
+export function isYoutubePlayUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return Boolean(
+    youtubeVideoId(trimmed) ||
+      trimmed.includes("youtube.com") ||
+      trimmed.includes("youtu.be")
+  );
+}
+
+/** Open the shared in-app overlay; pauses music. Returns false if host missing. */
+export function openInAppVideo(
+  req: LocalVideoRequest,
+  onBeforeOpen?: () => void
+): boolean {
+  if (!localVideoOpener) return false;
+  onBeforeOpen?.();
+  globalMusicPause();
+  localVideoOpener(req);
+  return true;
+}
+
 export function openTrackVideo(
   url: string,
   onBeforeOpen?: () => void,
   meta?: Omit<LocalVideoRequest, "url"> | null
 ): void {
-  onBeforeOpen?.();
   const trimmed = url.trim();
   if (!trimmed) return;
-  if (youtubeVideoId(trimmed) || trimmed.includes("youtube.com") || trimmed.includes("youtu.be")) {
-    openYoutubeFullscreen(trimmed);
-    return;
-  }
-  const isLocalApi =
-    trimmed.startsWith("/api/") ||
-    trimmed.includes("/api/media/file") ||
-    (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("blob:"));
-  if (isLocalApi && localVideoOpener) {
-    localVideoOpener({
-      url: trimmed.startsWith("/") || /^https?:\/\//i.test(trimmed)
+
+  const req: LocalVideoRequest = {
+    url: trimmed.startsWith("/") || /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : isYoutubePlayUrl(trimmed)
         ? trimmed
         : localVideoOpenUrl(trimmed),
-      title: meta?.title,
-      artist: meta?.artist,
-      album: meta?.album,
-      artworkUrl: meta?.artworkUrl,
-      director: meta?.director,
-      releaseDate: meta?.releaseDate,
-      playlist: meta?.playlist,
-      playlistIndex: meta?.playlistIndex,
-    });
-    return;
+    title: meta?.title,
+    artist: meta?.artist,
+    album: meta?.album,
+    artworkUrl: meta?.artworkUrl,
+    director: meta?.director,
+    releaseDate: meta?.releaseDate,
+    mediaPath: meta?.mediaPath,
+    playlist: meta?.playlist,
+    playlistIndex: meta?.playlistIndex,
+  };
+
+  if (openInAppVideo(req, onBeforeOpen)) return;
+
+  onBeforeOpen?.();
+  globalMusicPause();
+  if (isYoutubePlayUrl(trimmed)) {
+    const id = youtubeVideoId(trimmed);
+    if (id) {
+      window.open(
+        `https://www.youtube.com/watch?v=${encodeURIComponent(id)}&autoplay=1`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
   }
-  window.open(trimmed, "_blank", "noopener,noreferrer");
+  window.open(
+    req.url.startsWith("http") || req.url.startsWith("/")
+      ? req.url
+      : trimmed,
+    "_blank",
+    "noopener,noreferrer"
+  );
 }
 
 export function trackYoutubeVideos(track: {
@@ -123,7 +163,9 @@ export function trackYoutubeVideos(track: {
   youtube_videos?: TrackYoutubeVideo[] | null;
 } | null | undefined): TrackYoutubeVideo[] {
   if (!track) return [];
-  const fromList = (track.youtube_videos ?? []).filter((video) => hasPlayableVideo(video));
+  const fromList = (track.youtube_videos ?? []).filter((video) =>
+    hasPlayableVideo(video)
+  );
   if (fromList.length > 0) {
     return [...fromList].sort((a, b) => {
       const aLocal = Boolean(a.local_path?.trim());
@@ -165,3 +207,5 @@ export function trackWebVideos(track: {
   }
   return fromList;
 }
+
+export { youtubeEmbedUrl, youtubeVideoId };

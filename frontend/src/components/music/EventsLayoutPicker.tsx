@@ -10,7 +10,8 @@ import {
   IconList,
 } from "../MenuIcons";
 
-const OPTIONS: {
+/** Closest to subject-card order: Portrait → Landscape → Banner → Cover → Logo → List. */
+export const EVENTS_LAYOUT_OPTIONS: {
   id: EventsCardLayout;
   label: string;
   Icon: (props: { className?: string }) => ReactElement;
@@ -19,7 +20,7 @@ const OPTIONS: {
   { id: "landscape", label: "Landscape", Icon: IconCardLandscape },
   { id: "banner", label: "Banner", Icon: IconCardBanner },
   { id: "cover", label: "Cover", Icon: IconCardCover },
-  { id: "logos", label: "Logos", Icon: IconCardIcons },
+  { id: "logos", label: "Logo", Icon: IconCardIcons },
   { id: "list", label: "List", Icon: IconList },
 ];
 
@@ -45,7 +46,9 @@ export default function EventsLayoutPicker({
     onMouseLeave,
     onToggleClick,
   } = useTopBarHoverPicker();
-  const current = OPTIONS.find((o) => o.id === value) ?? OPTIONS[0];
+  const current =
+    EVENTS_LAYOUT_OPTIONS.find((o) => o.id === value) ??
+    EVENTS_LAYOUT_OPTIONS[0]!;
   const CurrentIcon = current.Icon;
 
   return (
@@ -60,10 +63,10 @@ export default function EventsLayoutPicker({
       <button
         type="button"
         className="card-orientation-toggle"
-        aria-label={`Cards: ${current.label}. Choose layout.`}
+        aria-label={`Events cards: ${current.label}. Choose layout.`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`View: ${current.label}`}
+        title={`Cards: ${current.label}`}
         onClick={onToggleClick}
       >
         <CurrentIcon />
@@ -78,7 +81,7 @@ export default function EventsLayoutPicker({
           inert={menuVisible ? undefined : true}
         >
           <div className="card-orientation-picker__menu-panel">
-            {OPTIONS.map(({ id, label, Icon }) => (
+            {EVENTS_LAYOUT_OPTIONS.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"

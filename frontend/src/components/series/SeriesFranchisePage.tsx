@@ -86,7 +86,6 @@ import type {
   CardOrientation,
   LinkCategory,
   MoviesFilmCard,
-  ReleaseCardLayout,
   SeriesCastTab,
   SeriesFranchiseCard,
   SeriesOverview,
@@ -94,10 +93,7 @@ import type {
   SeriesSection,
   SeriesSubseriesCard,
 } from "../../types";
-import {
-  getStoredReleaseCardLayout,
-  saveReleaseCardLayout,
-} from "../../themes";
+import { useReleaseCardLayout } from "../../releaseCardLayoutStore";
 import { openCatalogVideo } from "../../openCatalogVideo";
 import { usePlayVideosPreference } from "../../playVideosPreference";
 import {
@@ -509,19 +505,8 @@ export default function SeriesFranchisePage({
   const [addCastOpen, setAddCastOpen] = useState(false);
   const [addLinkOpen, setAddLinkOpen] = useState(false);
   const [addRelatedOpen, setAddRelatedOpen] = useState(false);
-  const [releaseCardLayout, setReleaseCardLayout] = useState<ReleaseCardLayout>(
-    () => (userId ? getStoredReleaseCardLayout(userId) : "cover")
-  );
-  const setReleaseCardLayoutPersisted = useCallback(
-    (next: ReleaseCardLayout) => {
-      setReleaseCardLayout(next);
-      if (userId) saveReleaseCardLayout(userId, next);
-    },
-    [userId]
-  );
-  useEffect(() => {
-    if (userId) setReleaseCardLayout(getStoredReleaseCardLayout(userId));
-  }, [userId]);
+  const [releaseCardLayout, setReleaseCardLayoutPersisted] =
+    useReleaseCardLayout(userId);
   const [mediaSubFilter, setMediaSubFilter] = useState<string>("all");
   const [castSubFilter, setCastSubFilter] = useState<string>("all");
   const [platformFilter, setPlatformFilter] = useState<string>("all");
@@ -2521,6 +2506,7 @@ export default function SeriesFranchisePage({
               <CardOrientationPicker
                 value={cardOrientation}
                 onChange={onSetOrientation}
+                includeBadge
               />
             ) : null}
             {showAudioPlayer ? (
@@ -2603,24 +2589,20 @@ export default function SeriesFranchisePage({
                             type="button"
                             onClick={() => {
                               const order: CardOrientation[] = [
-                                "banner",
-                                "landscape",
                                 "portrait",
+                                "landscape",
+                                "banner",
+                                "badge",
+                                "round",
                                 "icons",
+                                "list",
                               ];
-                              const i = order.indexOf(
-                                cardOrientation === "badge"
-                                  ? "banner"
-                                  : cardOrientation
-                              );
+                              const i = Math.max(0, order.indexOf(cardOrientation));
                               onSetOrientation(order[(i + 1) % order.length]!);
                             }}
                           >
                             <IconCardBanner className="menu-item-icon" />
-                            Card layout:{" "}
-                            {cardOrientation === "badge"
-                              ? "banner"
-                              : cardOrientation}
+                            Card layout: {cardOrientation === "icons" ? "logo" : cardOrientation}
                           </button>
                         )}
                       {showAudioPlayer ? (

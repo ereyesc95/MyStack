@@ -1851,31 +1851,19 @@ export default function AppMenu({
                       />
                       {playVideos.playLocallyPreferred
                         ? "Play videos locally"
-                        : "Play videos in web"}
+                        : "Play videos in app"}
                     </label>
                   ) : null}
-                  {onChooseSource && (
+                  {(onChooseSource || onCreateLibrary) && (
                     <button
                       type="button"
                       onClick={() => {
-                        onChooseSource();
+                        (onChooseSource ?? onCreateLibrary)?.();
                         setOpen(false);
                       }}
                     >
                       <IconFolder className="menu-item-icon" />
-                      Choose source
-                    </button>
-                  )}
-                  {onCreateLibrary && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onCreateLibrary();
-                        setOpen(false);
-                      }}
-                    >
-                      <IconFolder className="menu-item-icon" />
-                      Create library
+                      Media folder
                     </button>
                   )}
                   {onApiCredentials && (

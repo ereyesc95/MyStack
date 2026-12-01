@@ -55,6 +55,12 @@ import {
 } from "../music/release/releaseTrackActionIcons";
 import type { ReleaseTrackItem, TrackVersionItem } from "../../types";
 import SortChevron from "../music/SortChevron";
+import {
+  openTrackVideo,
+  type LocalVideoPlaylistItem,
+  localVideoOpenUrl,
+} from "../../utils/videoMedia";
+import { mediaPathFromOpenUrl } from "../../openCatalogVideo";
 
 export type SeriesOpEdTrack = {
   id: string;
@@ -455,9 +461,46 @@ export default function SeriesOpeningsEndingsPage({
   };
 
   const openExtrasVideo = () => {
-    const url = active?.video_url?.trim();
+    if (!active) return;
+    const playlist: LocalVideoPlaylistItem[] = [];
+    for (const t of tracks) {
+      const local = (t.play_path || "").trim();
+      const web = (t.video_url || t.open_url || "").trim();
+      const path =
+        local ||
+        (web ? mediaPathFromOpenUrl(web) : null) ||
+        null;
+      const url = path
+        ? localVideoOpenUrl(path)
+        : web;
+      if (!url) continue;
+      playlist.push({
+        url,
+        mediaPath: path,
+        title: trackMainTitle(t.title) || t.title,
+        artist: t.artist || franchiseName || null,
+        album: t.kind || t.video_suffix || t.album || null,
+        artworkUrl: t.cover_url || null,
+        releaseDate: t.date_iso || t.display_date || null,
+      });
+    }
+    const local = (active.play_path || "").trim();
+    const web = (active.video_url || active.open_url || "").trim();
+    const path =
+      local || (web ? mediaPathFromOpenUrl(web) : null) || null;
+    const url = path ? localVideoOpenUrl(path) : web;
     if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
+    const playlistIndex = playlist.findIndex((item) => item.url === url);
+    openTrackVideo(url, undefined, {
+      title: trackMainTitle(active.title) || active.title,
+      artist: active.artist || franchiseName || null,
+      album: active.kind || active.video_suffix || active.album || null,
+      artworkUrl: active.cover_url || null,
+      releaseDate: active.date_iso || active.display_date || null,
+      mediaPath: path,
+      playlist: playlistIndex >= 0 ? playlist : undefined,
+      playlistIndex: playlistIndex >= 0 ? playlistIndex : undefined,
+    });
   };
 
   const handleArtistClick = () => {

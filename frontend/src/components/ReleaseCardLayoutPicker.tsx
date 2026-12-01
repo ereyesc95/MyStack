@@ -13,12 +13,39 @@ const OPTIONS: {
   { id: "list", label: "List", Icon: IconList },
 ];
 
+function resolveAllowed(
+  includeList: boolean,
+  allowed?: readonly ReleaseCardLayout[]
+): ReleaseCardLayout[] {
+  const canonical = OPTIONS.map((o) => o.id);
+  if (allowed && allowed.length > 0) {
+    const want = new Set(allowed);
+    // Keep Cover → Banner → List order — ignore caller array order.
+    return canonical.filter((id) => want.has(id));
+  }
+  return canonical.filter((id) => includeList || id !== "list");
+}
+
+/** Map a stored release layout onto what this surface supports. */
+export function coerceReleaseCardLayout(
+  value: ReleaseCardLayout,
+  allowed: readonly ReleaseCardLayout[]
+): ReleaseCardLayout {
+  if (allowed.includes(value)) return value;
+  if (value === "list" && allowed.includes("cover")) return "cover";
+  if (allowed.includes("cover")) return "cover";
+  if (allowed.includes("banner")) return "banner";
+  return allowed[0] ?? "cover";
+}
+
 type Props = {
   value: ReleaseCardLayout;
   onChange: (next: ReleaseCardLayout) => void;
   className?: string;
-  /** Catalog albums/singles: include text List layout. Artist pages stay Cover/Banner. */
+  /** Catalog albums/singles: include text List. Artist pages stay Cover/Banner. */
   includeList?: boolean;
+  /** Explicit allow-list (preferred over includeList when set). */
+  allowed?: readonly ReleaseCardLayout[];
 };
 
 export default function ReleaseCardLayoutPicker({
@@ -26,6 +53,7 @@ export default function ReleaseCardLayoutPicker({
   onChange,
   className = "",
   includeList = false,
+  allowed,
 }: Props) {
   const {
     open,
@@ -37,10 +65,9 @@ export default function ReleaseCardLayoutPicker({
     onMouseLeave,
     onToggleClick,
   } = useTopBarHoverPicker();
-  const options = includeList
-    ? OPTIONS
-    : OPTIONS.filter((o) => o.id !== "list");
-  const safeValue = !includeList && value === "list" ? "cover" : value;
+  const allowedIds = resolveAllowed(includeList, allowed);
+  const options = OPTIONS.filter((o) => allowedIds.includes(o.id));
+  const safeValue = coerceReleaseCardLayout(value, allowedIds);
   const current = options.find((o) => o.id === safeValue) ?? options[0];
   const CurrentIcon = current.Icon;
 

@@ -207,12 +207,16 @@ export default function DashCardPreview({
     const el = mediaElRef.current;
 
     const finish = () => {
-      setDashPreviewMediaActive(false);
-      setMediaPlaying(false);
+      // Only tear down controller/UI if this session still owns the preview —
+      // a newer hover may have begun during the fade-out.
+      const stillMine = sessionRef.current === session;
+      if (stillMine) {
+        setDashPreviewMediaActive(false);
+        setMediaPlaying(false);
+      }
       endDashPreview(token);
       if (tokenRef.current === token) tokenRef.current = 0;
-      // Only clear UI if nothing newer took over
-      if (sessionRef.current === session) {
+      if (stillMine) {
         mediaElRef.current = null;
         setCandidate(null);
         onOverlayRef.current(EMPTY_OVERLAY);
