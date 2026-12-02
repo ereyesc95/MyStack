@@ -71,12 +71,72 @@ def _dump_meta(meta: dict) -> str:
     return json.dumps(meta, ensure_ascii=False)
 
 
+# Catalog column keys (UI toggles). Music mirrors Records; others mirror Physical.
+MEDIA_CATALOG_FIELDS_MUSIC = (
+    "title",
+    "type",
+    "artist",
+    "genre",
+    "edition",
+    "year",
+    "media",
+    "animation",
+    "canvas",
+    "visualizer",
+    "autographs",
+    "pending",
+)
+MEDIA_CATALOG_FIELDS_OWNERSHIP = (
+    "title",
+    "franchise",
+    "genres",
+    "year",
+    "autographs",
+)
+
+
+def default_media_catalog_fields(module: str | None) -> list[str]:
+    mod = (module or "").strip().casefold()
+    if mod in _OWNERSHIP_MODULES:
+        return list(MEDIA_CATALOG_FIELDS_OWNERSHIP)
+    return list(MEDIA_CATALOG_FIELDS_MUSIC)
+
+
+def _normalize_media_fields(
+    fields: list[str] | None, *, module: str, view_kind: str
+) -> list[str]:
+    if view_kind != "catalog":
+        return []
+    allowed = set(default_media_catalog_fields(module))
+    selected = [str(f).strip() for f in (fields or []) if str(f).strip()]
+    out = [f for f in selected if f in allowed]
+    if "title" in allowed and "title" not in out:
+        out.insert(0, "title")
+    return out or default_media_catalog_fields(module)
+
+
+def _normalize_source_folder(
+    raw: str | None, *, view_kind: str, module: str
+) -> str | None:
+    if view_kind != "gallery":
+        return None
+    folder = (raw or "").strip()
+    if folder:
+        return folder
+    # Merch-style gallery defaults to Souvenirs under Music artist/show trees.
+    if module == "music":
+        return "Souvenirs"
+    return None
+
+
 def normalize_media_spec(
     *,
     module: str | None,
     view_kind: str | None = None,
     pin_order: int | None = None,
     backend: str | None = None,
+    fields: list[str] | None = None,
+    source_folder: str | None = None,
 ) -> dict[str, Any]:
     mod = (module or "").strip().casefold()
     if mod not in MEDIA_MODULES:
@@ -97,12 +157,18 @@ def normalize_media_spec(
     if mod in _OWNERSHIP_MODULES and back == BACKEND_NATIVE and kind == "catalog":
         # Default non-music catalog inventories to ownership bridge.
         back = BACKEND_OWNERSHIP
-    return {
+    catalog_fields = _normalize_media_fields(fields, module=mod, view_kind=kind)
+    folder = _normalize_source_folder(source_folder, view_kind=kind, module=mod)
+    out: dict[str, Any] = {
         "module": mod,
         "view_kind": kind,
         "pin_order": order,
         "backend": back,
+        "fields": catalog_fields,
     }
+    if folder:
+        out["source_folder"] = folder
+    return out
 
 
 def media_spec_from_row(row: HobbyCollection) -> dict[str, Any] | None:
@@ -110,11 +176,21 @@ def media_spec_from_row(row: HobbyCollection) -> dict[str, Any] | None:
     media = meta.get("media")
     if isinstance(media, dict) and media.get("module"):
         try:
+            raw_fields = media.get("fields")
+            fields = (
+                [str(f) for f in raw_fields]
+                if isinstance(raw_fields, list)
+                else None
+            )
             return normalize_media_spec(
                 module=str(media.get("module") or ""),
                 view_kind=str(media.get("view_kind") or "catalog"),
                 pin_order=media.get("pin_order"),
                 backend=str(media.get("backend") or BACKEND_NATIVE),
+                fields=fields,
+                source_folder=(
+                    str(media.get("source_folder") or "").strip() or None
+                ),
             )
         except ValueError:
             return None
@@ -243,14 +319,18 @@ def _write_media_row(
     existing: HobbyCollection | None = None,
 ) -> HobbyCollection:
     from app.hobbies import _now_iso
+    import json as _json
 
     now = _now_iso()
     meta = apply_media_to_meta({}, spec)
+    fields_json = _json.dumps(
+        list(spec.get("fields") or []), ensure_ascii=False
+    )
     if existing:
         existing.hbc_name = name
         existing.hbc_preset = "media"
         existing.hbc_meta_json = _dump_meta(meta)
-        existing.hbc_fields_json = "[]"
+        existing.hbc_fields_json = fields_json
         existing.hbc_custom_fields_json = "[]"
         existing.hbc_limited = 0
         existing.hbc_collection_total = None
@@ -264,7 +344,7 @@ def _write_media_row(
         hbc_name=name,
         hbc_preset="media",
         hbc_private=1 if private else 0,
-        hbc_fields_json="[]",
+        hbc_fields_json=fields_json,
         hbc_custom_fields_json="[]",
         hbc_limited=0,
         hbc_collection_total=None,
@@ -1205,13 +1285,24 @@ def serialize_media_collection(
     spec = media_spec_from_row(row) or {}
     item_count = count_media_collection_items(db, user_id, row)
     base = serialize_collection(row, item_count=item_count)
+    kind = str(spec.get("view_kind") or "catalog")
+    catalog_fields = list(spec.get("fields") or [])
+    if kind == "catalog" and not catalog_fields:
+        catalog_fields = default_media_catalog_fields(str(spec.get("module") or ""))
+    source_folder = (
+        str(spec.get("source_folder") or "").strip() or None
+        if kind == "gallery"
+        else None
+    )
     base.update(
         {
             "media": True,
             "media_module": spec.get("module"),
-            "view_kind": spec.get("view_kind") or "catalog",
+            "view_kind": kind,
             "pin_order": int(spec.get("pin_order") or 100),
             "media_backend": spec.get("backend") or BACKEND_NATIVE,
+            "fields": catalog_fields if kind == "catalog" else [],
+            "source_folder": source_folder,
             "item_count": item_count,
             # Linked compat for older UI paths during transition.
             "linked": False,
@@ -1293,6 +1384,8 @@ def create_media_collection(
     pin_order: int | None = None,
     backend: str | None = None,
     private: bool = False,
+    fields: list[str] | None = None,
+    source_folder: str | None = None,
 ) -> dict:
     title = (name or "").strip()
     if not title:
@@ -1302,6 +1395,8 @@ def create_media_collection(
         view_kind=view_kind,
         pin_order=pin_order,
         backend=backend,
+        fields=fields,
+        source_folder=source_folder,
     )
     # One Records / Merch / Physical (ownership) backend card per profile+module.
     if spec["backend"] in {BACKEND_RECORDS, BACKEND_MERCH, BACKEND_OWNERSHIP}:

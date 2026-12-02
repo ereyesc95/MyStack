@@ -5288,6 +5288,8 @@ export type HobbyCollection = {
   portrait_url?: string | null;
   visualizer_url?: string | null;
   canvas_url?: string | null;
+  /** Gallery view: leaf folder name scanned under module trees (e.g. Souvenirs). */
+  source_folder?: string | null;
   /** Relative asset path when a cover was uploaded; null/absent = none. */
   icon_path?: string | null;
   item_count: number;
@@ -5421,6 +5423,7 @@ export async function createHobbyCustomCollection(body: {
   view_kind?: string | null;
   pin_order?: number | null;
   media_backend?: string | null;
+  source_folder?: string | null;
   private?: boolean;
 }) {
   const cover = body.cover || body.icon || null;
@@ -5435,6 +5438,8 @@ export async function createHobbyCustomCollection(body: {
         view_kind: body.view_kind || "catalog",
         pin_order: body.pin_order ?? null,
         media_backend: body.media_backend || null,
+        fields: body.fields || [],
+        source_folder: body.source_folder || null,
         private: Boolean(body.private),
       }
     : linked

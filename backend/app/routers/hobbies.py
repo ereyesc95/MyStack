@@ -80,6 +80,7 @@ class CollectionCreateBody(BaseModel):
     view_kind: str | None = None
     pin_order: int | None = None
     media_backend: str | None = None
+    source_folder: str | None = None
     private: bool = False
 
 
@@ -421,6 +422,10 @@ def hobbies_create_collection(
         preset = (body.preset or "custom").strip().casefold()
         meta = body.meta.model_dump() if body.meta is not None else None
         if body.is_media or preset == "media" or body.media_module:
+            media_meta = {
+                "fields": list(body.fields or []),
+                "source_folder": (body.source_folder or "").strip() or None,
+            }
             return create_collection(
                 db,
                 user.usr_id,
@@ -431,6 +436,8 @@ def hobbies_create_collection(
                 view_kind=body.view_kind,
                 pin_order=body.pin_order,
                 media_backend=body.media_backend,
+                fields=body.fields,
+                meta=media_meta,
                 private=body.private,
             )
         if body.linked or preset == "linked":

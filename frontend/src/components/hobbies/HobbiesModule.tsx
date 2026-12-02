@@ -79,6 +79,7 @@ import AppMenu from "../AppMenu";
 import CardOrientationPicker from "../CardOrientationPicker";
 import { CardOrientationMenu } from "../ViewModeMenu";
 import FilterBarDropdown from "../FilterBarDropdown";
+import FilterCombobox from "../music/FilterCombobox";
 import ModalPortal from "../ModalPortal";
 import ConfirmDialog from "../ConfirmDialog";
 import ModuleHomeAudioPlayer, {
@@ -332,6 +333,72 @@ const LIMITED_META_KEYS = new Set([
   "tutorial_url",
   "pdf_url",
 ]);
+
+const MEDIA_MODULE_OPTIONS = [
+  "Music",
+  "Series",
+  "Movies",
+  "Books",
+  "Games",
+] as const;
+
+const MEDIA_MODULE_BY_LABEL: Record<string, string> = {
+  Music: "music",
+  Series: "series",
+  Movies: "movies",
+  Books: "books",
+  Games: "games",
+};
+
+const MEDIA_MODULE_LABEL: Record<string, string> = {
+  music: "Music",
+  series: "Series",
+  movies: "Movies",
+  books: "Books",
+  games: "Games",
+};
+
+/** Catalog columns for Music media collections (Records table). */
+const MEDIA_CATALOG_COLUMNS_MUSIC: { key: string; label: string }[] = [
+  { key: "title", label: "Title" },
+  { key: "type", label: "Type" },
+  { key: "artist", label: "Artist" },
+  { key: "genre", label: "Genre" },
+  { key: "edition", label: "Edition" },
+  { key: "year", label: "Year" },
+  { key: "media", label: "Media" },
+  { key: "animation", label: "Animation" },
+  { key: "canvas", label: "Canvas" },
+  { key: "visualizer", label: "Visualizer" },
+  { key: "autographs", label: "Autographs" },
+  { key: "pending", label: "Pending" },
+];
+
+/** Catalog columns for Movies/Series/Books/Games Physical-style inventories. */
+const MEDIA_CATALOG_COLUMNS_OWNERSHIP: { key: string; label: string }[] = [
+  { key: "title", label: "Title" },
+  { key: "franchise", label: "Franchise" },
+  { key: "genres", label: "Genres" },
+  { key: "year", label: "Year" },
+  { key: "autographs", label: "Autographs" },
+];
+
+function mediaCatalogColumnsForModule(module: string) {
+  const mod = module.trim().toLowerCase();
+  if (
+    mod === "movies" ||
+    mod === "series" ||
+    mod === "books" ||
+    mod === "games"
+  ) {
+    return MEDIA_CATALOG_COLUMNS_OWNERSHIP;
+  }
+  return MEDIA_CATALOG_COLUMNS_MUSIC;
+}
+
+function defaultMediaCatalogSelection(module: string): Set<string> {
+  return new Set(mediaCatalogColumnsForModule(module).map((c) => c.key));
+}
 
 function splitTags(raw: string): string[] {
   const out: string[] = [];
@@ -1498,10 +1565,7 @@ function HobbyIdentityModal({
         cover: coverFile,
         icon: iconFile,
         logo: logoFile,
-        landscape:
-          existingCollection?.linked || existingCollection?.media
-            ? null
-            : landscapeFile,
+        landscape: landscapeFile,
         banner: bannerFile,
         portrait: portraitFile,
         visualizer: visualizerFile,
@@ -1583,18 +1647,16 @@ function HobbyIdentityModal({
               file={logoFile}
               onPick={setLogoFile}
             />
-            {!isLinkedIdentity ? (
-              <ArtPickButton
-                label="background"
-                previewUrl={
-                  previews.landscape
-                    ? withMediaAccess(previews.landscape)
-                    : null
-                }
-                file={landscapeFile}
-                onPick={setLandscapeFile}
-              />
-            ) : null}
+            <ArtPickButton
+              label="background"
+              previewUrl={
+                previews.landscape
+                  ? withMediaAccess(previews.landscape)
+                  : null
+              }
+              file={landscapeFile}
+              onPick={setLandscapeFile}
+            />
             <ArtPickButton
               label="banner"
               previewUrl={
@@ -1716,6 +1778,23 @@ function HobbyCollectionEditorModal({
       ? "gallery"
       : "catalog")
   );
+  const [mediaFields, setMediaFields] = useState<Set<string>>(() => {
+    const mod =
+      collection?.media_module || collection?.link_module || "music";
+    const existing = collection?.fields || [];
+    if (existing.length) return new Set(existing);
+    return defaultMediaCatalogSelection(mod);
+  });
+  const [sourceFolder, setSourceFolder] = useState(() => {
+    const existing = (collection?.source_folder || "").trim();
+    if (existing) return existing;
+    const mod = (
+      collection?.media_module ||
+      collection?.link_module ||
+      "music"
+    ).toLowerCase();
+    return mod === "music" ? "Souvenirs" : "";
+  });
   const [collectionPrivate, setCollectionPrivate] = useState(() =>
     Boolean(collection?.private)
   );
@@ -1793,6 +1872,10 @@ function HobbyCollectionEditorModal({
   const mediaMode = modeKind === "media";
   /** @deprecated alias — mediaMode replaced linked inventories. */
   const linkedMode = mediaMode;
+  const mediaCatalogColumns = useMemo(
+    () => mediaCatalogColumnsForModule(mediaModule),
+    [mediaModule]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1820,6 +1903,33 @@ function HobbyCollectionEditorModal({
     setLinkTargetsError(null);
     setLinkModules([]);
   }, [mediaMode]);
+
+  useEffect(() => {
+    if (!mediaMode || viewKind !== "catalog") return;
+    const allowed = new Set(mediaCatalogColumns.map((c) => c.key));
+    setMediaFields((prev) => {
+      const next = new Set([...prev].filter((k) => allowed.has(k)));
+      if (!next.size) {
+        for (const c of mediaCatalogColumns) next.add(c.key);
+      } else if (!next.has("title") && allowed.has("title")) {
+        next.add("title");
+      }
+      return next;
+    });
+  }, [mediaMode, viewKind, mediaCatalogColumns]);
+
+  function toggleMediaField(key: string) {
+    setMediaFields((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        if (key === "title") return prev;
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!limited) {
@@ -1953,10 +2063,15 @@ function HobbyCollectionEditorModal({
             is_media: true,
             media_module: mediaModule,
             view_kind: viewKind,
+            fields:
+              viewKind === "catalog" ? [...mediaFields] : undefined,
+            source_folder:
+              viewKind === "gallery" ? sourceFolder.trim() || null : null,
             private: nsfwUnlocked ? collectionPrivate : false,
             cover: coverFile,
             markIcon: iconFile,
             logo: logoFile,
+            landscape: landscapeFile,
             banner: bannerFile,
             portrait: portraitFile,
             visualizer: visualizerFile,
@@ -1969,7 +2084,7 @@ function HobbyCollectionEditorModal({
               cover: coverFile,
               icon: iconFile,
               logo: logoFile,
-              landscape: null,
+              landscape: landscapeFile,
               banner: bannerFile,
               portrait: portraitFile,
               visualizer: visualizerFile,
@@ -2189,18 +2304,16 @@ function HobbyCollectionEditorModal({
                 file={logoFile}
                 onPick={setLogoFile}
               />
-              {!linkedMode ? (
-                <ArtPickButton
-                  label="background"
-                  previewUrl={
-                    existingLandscape
-                      ? withMediaAccess(existingLandscape)
-                      : null
-                  }
-                  file={landscapeFile}
-                  onPick={setLandscapeFile}
-                />
-              ) : null}
+              <ArtPickButton
+                label="background"
+                previewUrl={
+                  existingLandscape
+                    ? withMediaAccess(existingLandscape)
+                    : null
+                }
+                file={landscapeFile}
+                onPick={setLandscapeFile}
+              />
               <ArtPickButton
                 label="banner"
                 previewUrl={
@@ -2265,23 +2378,27 @@ function HobbyCollectionEditorModal({
           </div>
           {mediaMode ? (
             <fieldset className="hobbies-collection-editor__fields hobbies-collection-editor__link-targets">
-              <label className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
-                <span className="hobbies-collection-editor__media-label">
-                  Media module
-                </span>
-                <select
-                  className="hobbies-collection-editor__media-select"
-                  value={mediaModule}
-                  onChange={(e) => setMediaModule(e.target.value)}
-                  aria-label="Media module"
-                >
-                  <option value="music">Music</option>
-                  <option value="series">Series</option>
-                  <option value="movies">Movies</option>
-                  <option value="books">Books</option>
-                  <option value="games">Games</option>
-                </select>
-              </label>
+              <div className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
+                <FilterCombobox
+                  label="Media module"
+                  options={[...MEDIA_MODULE_OPTIONS]}
+                  value={[
+                    MEDIA_MODULE_LABEL[mediaModule] ||
+                      MEDIA_MODULE_LABEL.music,
+                  ]}
+                  onChange={(next) => {
+                    const label = next[0] || "Music";
+                    const mod = MEDIA_MODULE_BY_LABEL[label] || "music";
+                    setMediaModule(mod);
+                    if (viewKind === "gallery" && mod === "music") {
+                      setSourceFolder((prev) => prev.trim() || "Souvenirs");
+                    }
+                  }}
+                  multiple={false}
+                  inline
+                  placeholder="Select…"
+                />
+              </div>
               <div className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
                 <span className="hobbies-collection-editor__media-label">
                   View
@@ -2301,14 +2418,54 @@ function HobbyCollectionEditorModal({
                   <button
                     type="button"
                     className={viewKind === "gallery" ? "is-active" : undefined}
-                    onClick={() => setViewKind("gallery")}
+                    onClick={() => {
+                      setViewKind("gallery");
+                      if (mediaModule === "music") {
+                        setSourceFolder((prev) => prev.trim() || "Souvenirs");
+                      }
+                    }}
                   >
                     Gallery
                   </button>
                 </div>
               </div>
+              {viewKind === "catalog" ? (
+                <fieldset className="hobbies-collection-editor__fields">
+                  <legend>Columns</legend>
+                  <div className="hobbies-collection-editor__grid">
+                    {mediaCatalogColumns.map((f) => (
+                      <label
+                        key={f.key}
+                        className="ms-checkbox hobbies-collection-editor__check"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={mediaFields.has(f.key)}
+                          disabled={f.key === "title"}
+                          onChange={() => toggleMediaField(f.key)}
+                        />
+                        <span className="ms-checkbox__box" aria-hidden="true" />
+                        <span className="ms-checkbox__label">{f.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : (
+                <label className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
+                  <span className="hobbies-collection-editor__media-label">
+                    Source folder name
+                  </span>
+                  <input
+                    className="hobbies-collection-editor__media-input"
+                    value={sourceFolder}
+                    onChange={(e) => setSourceFolder(e.target.value)}
+                    placeholder="Souvenirs"
+                    aria-label="Source folder name"
+                  />
+                </label>
+              )}
               {nsfwUnlocked ? (
-                <label className="ms-checkbox hobbies-collection-editor__limited-check hobbies-collection-editor__private-check">
+                <label className="ms-checkbox hobbies-collection-editor__private-check">
                   <input
                     type="checkbox"
                     checked={collectionPrivate}

@@ -1037,9 +1037,14 @@ def serialize_collection(
     view_kind = None
     pin_order = None
     media_backend = None
+    media_fields: list[str] = []
+    source_folder = None
     if is_media:
         try:
-            from app.media_collections import media_spec_from_row
+            from app.media_collections import (
+                default_media_catalog_fields,
+                media_spec_from_row,
+            )
 
             spec = media_spec_from_row(row)
             if spec:
@@ -1047,11 +1052,30 @@ def serialize_collection(
                 view_kind = spec.get("view_kind")
                 pin_order = spec.get("pin_order")
                 media_backend = spec.get("backend")
+                media_fields = list(spec.get("fields") or [])
+                if (
+                    str(view_kind or "") == "catalog"
+                    and not media_fields
+                ):
+                    media_fields = default_media_catalog_fields(
+                        str(media_module or "")
+                    )
+                if str(view_kind or "") == "gallery":
+                    source_folder = (
+                        str(spec.get("source_folder") or "").strip() or None
+                    )
         except Exception:
             media_module = (media_blob or {}).get("module")
             view_kind = (media_blob or {}).get("view_kind")
             pin_order = (media_blob or {}).get("pin_order")
             media_backend = (media_blob or {}).get("backend")
+            raw_fields = (media_blob or {}).get("fields")
+            if isinstance(raw_fields, list):
+                media_fields = [str(f) for f in raw_fields]
+            source_folder = (
+                str((media_blob or {}).get("source_folder") or "").strip()
+                or None
+            )
     return {
         "id": row.hbc_id,
         "name": _display_collection_name(row),
@@ -1060,7 +1084,7 @@ def serialize_collection(
             "media" if is_media else row.hbc_preset,
             row.hbc_preset,
         ),
-        "fields": fields if not portal else [],
+        "fields": media_fields if is_media else (fields if not portal else []),
         "field_labels": collection_field_labels(row),
         "custom_fields": custom_defs if not portal else [],
         "is_custom": row.hbc_preset in MULTI_INSTANCE_PRESETS,
@@ -1082,6 +1106,7 @@ def serialize_collection(
         "view_kind": view_kind if is_media else None,
         "pin_order": pin_order if is_media else None,
         "media_backend": media_backend if is_media else None,
+        "source_folder": source_folder if is_media else None,
         # icon_url = primary display (cover preferred); mark_icon_url = icon mark
         "icon_url": art.get("cover_url")
         or art.get("icon_url")
@@ -1560,6 +1585,22 @@ def create_collection(
             elif title.casefold() in {"records", "collection", "vinyl"}:
                 backend = "records"
                 kind = "catalog"
+        media_fields = fields
+        source_folder = None
+        if isinstance(meta, dict):
+            if media_fields is None and isinstance(meta.get("fields"), list):
+                media_fields = [str(f) for f in meta["fields"]]
+            source_folder = (
+                str(meta.get("source_folder") or "").strip() or None
+            )
+            media_blob = meta.get("media") if isinstance(meta.get("media"), dict) else None
+            if media_blob:
+                if media_fields is None and isinstance(media_blob.get("fields"), list):
+                    media_fields = [str(f) for f in media_blob["fields"]]
+                if not source_folder:
+                    source_folder = (
+                        str(media_blob.get("source_folder") or "").strip() or None
+                    )
         return create_media_collection(
             db,
             user_id,
@@ -1569,6 +1610,8 @@ def create_collection(
             pin_order=pin_order,
             backend=backend,
             private=private,
+            fields=media_fields,
+            source_folder=source_folder,
         )
 
     link = _normalize_link(
