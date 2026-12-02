@@ -890,132 +890,154 @@ export default function VisualizerOverlay() {
         >
           <div className="music-visualizer__chrome-dim" aria-hidden />
           <div className="music-visualizer__chrome-inner">
-            <div className="music-visualizer__meta">
+            {portrait && showSynced ? (
               <div
-                className={`music-visualizer__art-stack${
-                  art?.group_kind === "side" ? " is-vinyl" : ""
-                }${spinDisc ? " is-spinning" : ""}`}
+                className="music-visualizer__synced music-visualizer__synced--in-chrome"
+                aria-live="polite"
               >
-                {coverSrc ? (
-                  coverIsVideo ? (
-                    <video
-                      className="music-visualizer__cover"
-                      src={coverSrc}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                    />
+                {syncedWindow!.prev ? (
+                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+                    {syncedWindow!.prev}
+                  </p>
+                ) : (
+                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+                )}
+                <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
+                  {syncedWindow!.active}
+                </p>
+                {syncedWindow!.next ? (
+                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+                    {syncedWindow!.next}
+                  </p>
+                ) : (
+                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+                )}
+              </div>
+            ) : null}
+
+            <div className="music-visualizer__meta-row">
+              <div className="music-visualizer__meta">
+                <div
+                  className={`music-visualizer__art-stack${
+                    art?.group_kind === "side" ? " is-vinyl" : ""
+                  }${spinDisc ? " is-spinning" : ""}`}
+                >
+                  {coverSrc ? (
+                    coverIsVideo ? (
+                      <video
+                        className="music-visualizer__cover"
+                        src={coverSrc}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                      />
+                    ) : (
+                      <img
+                        className="music-visualizer__cover"
+                        src={coverSrc}
+                        alt=""
+                        draggable={false}
+                      />
+                    )
                   ) : (
+                    <span className="music-visualizer__cover music-visualizer__cover--empty" />
+                  )}
+                  {discSrc ? (
                     <img
-                      className="music-visualizer__cover"
-                      src={coverSrc}
+                      className="music-visualizer__disc"
+                      src={discSrc}
                       alt=""
                       draggable={false}
                     />
-                  )
-                ) : (
-                  <span className="music-visualizer__cover music-visualizer__cover--empty" />
-                )}
-                {discSrc ? (
-                  <img
-                    className="music-visualizer__disc"
-                    src={discSrc}
-                    alt=""
-                    draggable={false}
-                  />
-                ) : null}
-              </div>
-              <div className="music-visualizer__text">
-                <p className="music-visualizer__title">{displayTitle}</p>
-                <div className="music-visualizer__artist">
-                  {(() => {
-                    const icon =
-                      vizExtras?.era_icon_url ||
-                      art?.artist_icon_url ||
-                      null;
-                    const logo =
-                      vizExtras?.era_logo_url ||
-                      art?.artist_logo_url ||
-                      null;
-                    const label =
-                      vizExtras?.subject_artist ||
-                      art?.artist_name ||
-                      cur.artist ||
-                      "Unknown artist";
-                    return (
-                      <>
-                        {icon ? (
-                          <img
-                            className="music-visualizer__artist-icon"
-                            src={icon}
-                            alt=""
-                            draggable={false}
-                          />
-                        ) : null}
-                        {logo ? (
-                          <img
-                            className="music-visualizer__artist-logo"
-                            src={logo}
-                            alt={label}
-                            draggable={false}
-                          />
-                        ) : (
-                          <span>{label}</span>
-                        )}
-                      </>
-                    );
-                  })()}
+                  ) : null}
                 </div>
-                {albumLogoSrc || albumTitleDisplay ? (
-                  <div className="music-visualizer__album">
-                    {albumLogoSrc ? (
-                      <img
-                        className="music-visualizer__album-logo"
-                        src={albumLogoSrc}
-                        alt={albumTitleDisplay || "Album"}
-                        draggable={false}
-                      />
-                    ) : portrait ? (
-                      <BillboardText
-                        short={albumTitleDisplay}
-                        className="music-visualizer__album-title"
-                      />
-                    ) : (
-                      <span className="music-visualizer__album-title">
-                        {albumTitleDisplay}
-                      </span>
-                    )}
+                <div className="music-visualizer__text">
+                  <p className="music-visualizer__title">{displayTitle}</p>
+                  <div className="music-visualizer__artist">
+                    {(() => {
+                      const icon =
+                        vizExtras?.era_icon_url ||
+                        art?.artist_icon_url ||
+                        null;
+                      const logo =
+                        vizExtras?.era_logo_url ||
+                        art?.artist_logo_url ||
+                        null;
+                      const label =
+                        vizExtras?.subject_artist ||
+                        art?.artist_name ||
+                        cur.artist ||
+                        "Unknown artist";
+                      return (
+                        <>
+                          {icon ? (
+                            <img
+                              className="music-visualizer__artist-icon"
+                              src={icon}
+                              alt=""
+                              draggable={false}
+                            />
+                          ) : null}
+                          {logo ? (
+                            <img
+                              className="music-visualizer__artist-logo"
+                              src={logo}
+                              alt={label}
+                              draggable={false}
+                            />
+                          ) : (
+                            <span>{label}</span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
-                ) : null}
+                  {albumLogoSrc || albumTitleDisplay ? (
+                    <div className="music-visualizer__album">
+                      {albumLogoSrc ? (
+                        <img
+                          className="music-visualizer__album-logo"
+                          src={albumLogoSrc}
+                          alt={albumTitleDisplay || "Album"}
+                          draggable={false}
+                        />
+                      ) : portrait ? (
+                        <BillboardText
+                          short={albumTitleDisplay}
+                          className="music-visualizer__album-title"
+                        />
+                      ) : (
+                        <span className="music-visualizer__album-title">
+                          {albumTitleDisplay}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
               </div>
+              {portrait && canToggleLyrics ? (
+                <button
+                  type="button"
+                  className={`music-visualizer__lyrics-toggle music-visualizer__lyrics-toggle--inline${
+                    lyricsToggleActive ? " is-active" : ""
+                  }`}
+                  aria-label={
+                    lyricsToggleActive ? "Hide lyrics" : "Show lyrics"
+                  }
+                  aria-pressed={lyricsToggleActive}
+                  title={lyricsToggleActive ? "Hide lyrics" : "Show lyrics"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleLyrics();
+                  }}
+                >
+                  <IconLyrics />
+                </button>
+              ) : null}
             </div>
 
             <div className="music-visualizer__transport-row">
-              {portrait && showSynced ? (
-                <div
-                  className="music-visualizer__synced music-visualizer__synced--over-transport"
-                  aria-live="polite"
-                >
-                  {syncedWindow!.prev ? (
-                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                      {syncedWindow!.prev}
-                    </p>
-                  ) : (
-                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-                  )}
-                  <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
-                    {syncedWindow!.active}
-                  </p>
-                  {syncedWindow!.next ? (
-                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                      {syncedWindow!.next}
-                    </p>
-                  ) : (
-                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-                  )}
-                </div>
-              ) : null}
               <div className="music-visualizer__transport">
                 <button
                   type="button"
@@ -1042,30 +1064,6 @@ export default function VisualizerOverlay() {
                   onClick={() => globalMusicNext()}
                 />
               </div>
-              {portrait && canToggleLyrics ? (
-                <button
-                  type="button"
-                  className={`music-visualizer__lyrics-toggle music-visualizer__lyrics-toggle--inline${
-                    lyricsToggleActive ? " is-active" : ""
-                  }`}
-                  aria-label={
-                    lyricsToggleActive ? "Hide lyrics" : "Show lyrics"
-                  }
-                  aria-pressed={lyricsToggleActive}
-                  title={lyricsToggleActive ? "Hide lyrics" : "Show lyrics"}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleLyrics();
-                  }}
-                >
-                  <IconLyrics />
-                </button>
-              ) : (
-                <span
-                  className="music-visualizer__transport-end-spacer"
-                  aria-hidden
-                />
-              )}
             </div>
 
             {!portrait ? (

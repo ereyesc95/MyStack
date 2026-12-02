@@ -8,7 +8,7 @@ import {
 } from "./sessionCache";
 
 const MAX_ENTRIES = 24;
-const NAMESPACE = "band-overview-v13";
+const NAMESPACE = "band-overview-v14";
 const LEGACY_NAMESPACES = [
   "band-overview-v5",
   "band-overview-v6",
@@ -18,6 +18,7 @@ const LEGACY_NAMESPACES = [
   "band-overview-v10",
   "band-overview-v11",
   "band-overview-v12",
+  "band-overview-v13",
 ];
 
 type CacheKey = `${number}:${CardOrientation}`;
@@ -72,9 +73,12 @@ export function getCachedOverview(
 function isStaleSoloOverview(data: BandOverview): boolean {
   const performer = data.solo_performer;
   if (!performer) return false;
+  // Band-mirror "Performer: HIM" payloads must never stick in session cache.
   const bandName = (data.name || "").trim().toLocaleLowerCase();
   const performerName = (performer.name || "").trim().toLocaleLowerCase();
-  if (!bandName || !performerName || bandName === performerName) return false;
+  if (bandName && performerName && bandName === performerName) return true;
+  const lineupAll = data.lineup?.all?.length ?? 0;
+  if (lineupAll > 1 && (data.is_solo || !data.show_lineup)) return true;
   return performer.is_deceased === true;
 }
 
