@@ -19,7 +19,17 @@ import {
   globalMusicTogglePinned,
   subscribeGlobalMusic,
 } from "../globalMusicPlayer";
-import { applySavedArtistTheme, pinArtistPageTheme, notifyUserThemePickDuringPlayback, notifyUserThemePickWhilePaused, isPlaybackSessionActive, isPlaybackPlaying, getMenuActiveTheme, isMediaPageThemeSessionActive } from "../mediaTheme";
+import {
+  applySavedArtistTheme,
+  beginArtistPageSession,
+  pinArtistPageTheme,
+  notifyUserThemePickDuringPlayback,
+  notifyUserThemePickWhilePaused,
+  isPlaybackSessionActive,
+  isPlaybackPlaying,
+  getMenuActiveTheme,
+  isMediaPageThemeSessionActive,
+} from "../mediaTheme";
 import ThemeColorPicker from "./ThemeColorPicker";
 import {
   THEMES,
@@ -27,6 +37,7 @@ import {
   getCustomColors,
   persistThemeChoice,
   saveCustomColors,
+  setHomeAdaptivePref,
   type CustomThemeColors,
   type ThemeId,
 } from "../themes";
@@ -221,7 +232,11 @@ type Props = {
   refreshIncludeBio?: boolean;
   onRefreshIncludeBioChange?: (v: boolean) => void;
   refreshIncludeLabel?: string;
-  /** Show "Adaptive" in the theme menu (image-sampled colors). */
+  /**
+   * Show "Adaptive" in the theme menu (image-sampled colors).
+   * Defaults on for module homes and hub; leaf pages also pass true.
+   * Pass false only to hide it.
+   */
   adaptiveThemeActive?: boolean;
   /** @deprecated Use adaptiveThemeActive */
   artistThemeActive?: boolean;
@@ -346,7 +361,7 @@ export default function AppMenu({
   onRefreshIncludeBioChange,
   refreshIncludeLabel = "+ bio",
   adaptiveThemeActive,
-  artistThemeActive = false,
+  artistThemeActive,
   menuChrome,
   showManageEvent,
   onSyncTourShow,
@@ -370,8 +385,14 @@ export default function AppMenu({
   );
   const showPlayerToggle = isPhone && musicSnap.hasTrack;
   // Floating icon removed on phone — toggle lives inside the hamburger menu.
+  // Default on (homes + hub). Only hide when a caller explicitly passes false.
+  // Do not default artistThemeActive to false — that made `?? true` unreachable.
   const showAdaptiveTheme =
-    adaptiveThemeActive ?? artistThemeActive;
+    adaptiveThemeActive != null
+      ? adaptiveThemeActive
+      : artistThemeActive != null
+        ? artistThemeActive
+        : true;
   const switchProfileLabel = (() => {
     const name =
       (profileName ?? getStoredProfile()?.username ?? "").trim() || null;
@@ -487,6 +508,7 @@ export default function AppMenu({
         return;
       }
       setCustomOpen(true);
+      setHomeAdaptivePref(false, userId);
       persistThemeChoice("custom", userId);
       applyTheme("custom", userId);
       setActiveTheme("custom");
@@ -494,14 +516,24 @@ export default function AppMenu({
     }
     if (id === "artist") {
       setCustomOpen(false);
+      setHomeAdaptivePref(true, userId);
+      // Module homes / hub: start the same Adaptive session leaf pages use so
+      // sampling + menu checkmark stay consistent. Leaf pages already active.
+      if (isMediaPageThemeSessionActive()) {
+        pinArtistPageTheme("artist");
+      } else {
+        beginArtistPageSession(userId);
+      }
       persistThemeChoice("artist", userId);
       applySavedArtistTheme(userId);
       document.documentElement.setAttribute("data-theme", "artist");
       setActiveTheme("artist");
       window.dispatchEvent(new CustomEvent("theme-changed"));
+      window.dispatchEvent(new CustomEvent("adaptive-theme-requested"));
       return;
     }
     setCustomOpen(false);
+    setHomeAdaptivePref(false, userId);
     persistThemeChoice(id, userId);
     applyTheme(id, userId);
     setActiveTheme(id);
@@ -511,6 +543,7 @@ export default function AppMenu({
     const next = { ...custom, [key]: value };
     setCustom(next);
     saveCustomColors(next, userId);
+    setHomeAdaptivePref(false, userId);
     if (isPlaybackSessionActive() && isPlaybackPlaying()) {
       notifyUserThemePickDuringPlayback("custom", userId);
       setActiveTheme("custom");

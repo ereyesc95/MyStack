@@ -3,6 +3,7 @@ import {
   applyThemeColors,
   getAdaptiveMediaPref,
   getArtistThemeColors,
+  getHomeAdaptivePref,
   getStoredTheme,
   persistThemeChoice,
   readDomTheme,
@@ -503,19 +504,42 @@ export function applySavedArtistTheme(userId?: number) {
   }
 }
 
-export function clearMediaTheme(userId?: number) {
+export function clearMediaTheme(
+  userId?: number,
+  opts?: { restoreHomeAdaptive?: boolean }
+) {
   albumPageActive = false;
   clearArtistPageThemePin();
-  // Leaving a leaf/franchise/universe must always restore the home/menu theme.
-  // If module home audio is still playing, re-apply cover sampling afterward so
-  // the accent stays — but never leave leaf CSS vars stuck on home chrome.
+  // Leaving a leaf/franchise/universe restores the home/menu theme.
+  // If home Adaptive is preferred, keep Adaptive active across modules so the
+  // next home can sample and crossfade — do not flash back to Dark first.
+  const restoreHomeAdaptive = opts?.restoreHomeAdaptive !== false;
   const keepPlaybackCover = playbackSessionActive && playbackIsPlaying;
-  const restore = themeBeforeArtist ?? readPersistedTheme(userId);
+  const restoreRaw = themeBeforeArtist ?? readPersistedTheme(userId);
+  const restore =
+    restoreRaw === "artist" || restoreRaw === "album" ? "dark" : restoreRaw;
   themeBeforeArtist = null;
   artistPageActive = false;
   if (!keepPlaybackCover) {
     endPlaybackThemeSession(userId);
   }
+
+  if (restoreHomeAdaptive && getHomeAdaptivePref(userId)) {
+    themeBeforeArtist = restore;
+    artistPageActive = true;
+    setAdaptiveMediaPref(true, userId);
+    document.documentElement.setAttribute("data-theme", "artist");
+    // Keep current CSS vars so the next sample can fade in.
+    window.dispatchEvent(new CustomEvent("theme-changed"));
+    window.dispatchEvent(new CustomEvent("adaptive-theme-requested"));
+    if (keepPlaybackCover && lastPlaybackCoverUrl) {
+      themeBeforePlayback = "artist";
+      colorsBeforePlayback = readLiveThemeColors();
+      applyPlaybackThemeFromCover(lastPlaybackCoverUrl, userId);
+    }
+    return;
+  }
+
   clearMediaCss();
   applyTheme(restore, userId);
   if (keepPlaybackCover && lastPlaybackCoverUrl) {

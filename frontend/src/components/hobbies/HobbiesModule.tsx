@@ -69,6 +69,7 @@ import {
   PlaybackCoverAtmosphere,
   useModuleHomeBeatPulse,
 } from "../../usePlaybackCoverBg";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { usePortraitMenuChrome } from "../../usePhoneLayout";
 import ModuleWrappedButton from "../ModuleWrappedButton";
 import type { MediaOption } from "../ModuleTopBar";
@@ -468,6 +469,10 @@ export default function HobbiesModule({
     subscribeGlobalMusic,
     getGlobalMusicSnapshot,
     getGlobalMusicSnapshot
+  );
+  useModuleHomeAdaptiveTheme(
+    homeAudioCover || globalMusic.current?.coverUrl || null,
+    userId
   );
   const beatPlaying =
     homeAudioPlaying || (globalMusic.playing && globalMusic.hasTrack);

@@ -561,7 +561,8 @@ export default function App() {
 
   useEffect(() => {
     if (view.kind === "hub") {
-      clearMediaTheme(profile?.user_id);
+      // Hub uses the fixed menu theme; Adaptive stays preferred for modules.
+      clearMediaTheme(profile?.user_id, { restoreHomeAdaptive: false });
     }
   }, [view.kind, profile?.user_id]);
 

@@ -1,3 +1,60 @@
+/* Enable smooth Adaptive crossfades when module homes swap sampled palettes. */
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0a0c10;
+}
+@property --bg-elevated {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #12151c;
+}
+@property --bg-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1a1f28;
+}
+@property --border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2a3042;
+}
+@property --text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e8eaef;
+}
+@property --text-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8b93a7;
+}
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #00d4c8;
+}
+@property --accent-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #33e0d6;
+}
+@property --accent-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --scrollbar-thumb {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(255, 255, 255, 0.22);
+}
+@property --scrollbar-track {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 :root,
 [data-theme="dark"] {
   --bg: #0a0c10;
@@ -18,6 +75,27 @@
   --banner-source-w: 2000;
   --banner-source-h: 500;
   --banner-aspect-ratio: var(--banner-source-w) / var(--banner-source-h);
+}
+
+html {
+  transition:
+    --bg 0.55s ease,
+    --bg-elevated 0.55s ease,
+    --bg-hover 0.55s ease,
+    --border 0.55s ease,
+    --text 0.55s ease,
+    --text-muted 0.55s ease,
+    --accent 0.55s ease,
+    --accent-hover 0.55s ease,
+    --accent-fg 0.55s ease,
+    --scrollbar-thumb 0.55s ease,
+    --scrollbar-track 0.55s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    transition: none;
+  }
 }
 
 /* Phone: top-left back controls show chevron only (aria-label keeps destination). */

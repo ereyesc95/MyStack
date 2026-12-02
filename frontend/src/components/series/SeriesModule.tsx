@@ -41,6 +41,7 @@ import {
   type OwnershipIndex,
 } from "../../leafOwnership";
 import { clearMediaTheme } from "../../mediaTheme";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { wrappedSeasonYear } from "../../moduleWrappedCache";
 import {
   clearSeriesEntryReferrer,
@@ -370,6 +371,10 @@ export default function SeriesModule({
   const wrappedYear = wrappedSeasonYear();
   const showHomeWrapped = tab === "home" && wrappedYear != null;
   const [homeAudioCover, setHomeAudioCover] = useState<string | null>(null);
+  useModuleHomeAdaptiveTheme(
+    !franchiseId ? homeAudioCover || backgroundUrl : null,
+    userId
+  );
 
   const catalogLoadSeq = useRef(0);
   const loadCatalog = useCallback(async () => {

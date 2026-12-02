@@ -47,6 +47,7 @@ import {
   type OwnershipIndex,
 } from "../../leafOwnership";
 import { clearMediaTheme } from "../../mediaTheme";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { wrappedSeasonYear } from "../../moduleWrappedCache";
 import {
   pushMoviesCatalogRoute,
@@ -502,6 +503,11 @@ export default function MoviesModule({
     tab === "catalog" &&
     !franchiseId &&
     Boolean(backgroundUrl || backgroundIso);
+
+  useModuleHomeAdaptiveTheme(
+    !franchiseId ? homeAudioCover || backgroundUrl : null,
+    userId
+  );
 
   const browseFranchises = useMemo((): SeriesFranchiseCard[] => {
     const nsfwUnlocked = Boolean(getStoredProfile()?.nsfw_unlocked);

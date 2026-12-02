@@ -23,6 +23,7 @@ import {
   type OwnershipIndex,
 } from "../../leafOwnership";
 import { clearMediaTheme } from "../../mediaTheme";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import {
   getDirectGameFromHome,
   getMediaEntrySource,
@@ -196,6 +197,10 @@ export default function GamesModule({
   const [homeAudioPlaying, setHomeAudioPlaying] = useState(false);
   const [homeAudioHasSrc, setHomeAudioHasSrc] = useState(false);
   const [homeAudioCover, setHomeAudioCover] = useState<string | null>(null);
+  useModuleHomeAdaptiveTheme(
+    !franchiseId && !gameId ? homeAudioCover : null,
+    userId
+  );
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const wrappedYear = wrappedSeasonYear();
   const [tab, setTab] = useState<GamesTab>(

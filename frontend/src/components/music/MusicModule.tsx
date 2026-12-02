@@ -47,6 +47,7 @@ import type {
 } from "../../types";
 import { EMPTY_DASHBOARD } from "../../types";
 import { clearMediaTheme, beginArtistPageSession, colorsFromImageUrl, applyMediaTheme } from "../../mediaTheme";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { prefetchBandOverview } from "../../overviewCache";
 import { prefetchReleaseOverview } from "../../releaseOverviewCache";
 import { prefetchReleaseTracklist } from "../../releaseTracklistCache";
@@ -1570,6 +1571,16 @@ export default function MusicModule({
     if (!homeBeatPlaying) return undefined;
     return homeNowTrack?.cover_url || undefined;
   }, [previewBackdrop, homeBeatPlaying, homeNowTrack?.cover_url]);
+
+  useModuleHomeAdaptiveTheme(
+    !bandId
+      ? homePlaybackBgUrl ||
+          homeNowTrack?.cover_url ||
+          backgroundUrl ||
+          null
+      : null,
+    userId
+  );
 
   const [homeBgLayers, setHomeBgLayers] = useState<{
     current: string | undefined;

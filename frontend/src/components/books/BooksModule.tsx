@@ -41,6 +41,7 @@ import {
 } from "../../leafOwnership";
 import { getRecentBookIds } from "../../booksRecent";
 import { clearMediaTheme } from "../../mediaTheme";
+import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { wrappedSeasonYear } from "../../moduleWrappedCache";
 import {
   pushBooksCatalogRoute,
@@ -497,6 +498,11 @@ export default function BooksModule({
     tab === "catalog" &&
     !franchiseId &&
     Boolean(backgroundUrl || backgroundIso);
+
+  useModuleHomeAdaptiveTheme(
+    !franchiseId ? homeAudioCover || backgroundUrl : null,
+    userId
+  );
 
   const browseFranchises = useMemo((): SeriesFranchiseCard[] => {
     if (catalogScope === "franchises") {

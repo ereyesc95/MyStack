@@ -44,6 +44,8 @@ export const DEFAULT_CUSTOM: CustomThemeColors = {
 const CUSTOM_KEY = "custom-theme-colors";
 const ARTIST_KEY = "artist-theme-colors";
 const ADAPTIVE_KEY = "adaptive-media-theme";
+/** Shared Adaptive choice for module homes (all modules share one preference). */
+const HOME_ADAPTIVE_KEY = "home-adaptive-theme";
 
 /**
  * Admin uses one user_id for both passwords; NSFW unlock gets its own theme
@@ -96,6 +98,27 @@ export function setAdaptiveMediaPref(
   nsfwUnlocked?: boolean
 ) {
   localStorage.setItem(adaptiveKey(userId, nsfwUnlocked), on ? "1" : "0");
+}
+
+function homeAdaptiveKey(userId?: number, nsfwUnlocked?: boolean) {
+  const id = storageUserId(userId, nsfwUnlocked);
+  return id ? `${HOME_ADAPTIVE_KEY}:${id}` : HOME_ADAPTIVE_KEY;
+}
+
+/** Whether module homes should keep Adaptive across media switches. */
+export function getHomeAdaptivePref(
+  userId?: number,
+  nsfwUnlocked?: boolean
+): boolean {
+  return localStorage.getItem(homeAdaptiveKey(userId, nsfwUnlocked)) === "1";
+}
+
+export function setHomeAdaptivePref(
+  on: boolean,
+  userId?: number,
+  nsfwUnlocked?: boolean
+) {
+  localStorage.setItem(homeAdaptiveKey(userId, nsfwUnlocked), on ? "1" : "0");
 }
 
 function customKey(userId?: number, nsfwUnlocked?: boolean) {
