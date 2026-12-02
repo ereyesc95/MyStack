@@ -112,6 +112,10 @@ import ArtistCard from "../ArtistCard";
 import PlaylistBoot from "../PlaylistBoot";
 import CardOrientationPicker from "../CardOrientationPicker";
 import ReleaseCardLayoutPicker from "../ReleaseCardLayoutPicker";
+import {
+  CardOrientationMenu,
+  ReleaseCardLayoutMenu,
+} from "../ViewModeMenu";
 import MediaBeatFx from "../music/MediaBeatFx";
 import MediaBeatFrame from "../music/MediaBeatFrame";
 import {
@@ -137,11 +141,7 @@ import SeriesRelatedPanel, {
   type SeriesRelatedTab,
 } from "./SeriesRelatedPanel";
 import SeriesScopeControl from "./SeriesScopeControl";
-import {
-  IconCardBanner,
-  IconCardCover,
-  IconMediaMusic,
-} from "../MenuIcons";
+import { IconMediaMusic } from "../MenuIcons";
 import type { ArtistCard as ArtistCardType } from "../../types";
 
 export type SeriesFranchiseShell = {
@@ -2564,46 +2564,19 @@ export default function SeriesFranchisePage({
                         section === "series" ||
                         section === "library" ||
                         section === "games") && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReleaseCardLayoutPersisted(
-                              releaseCardLayout === "cover" ? "banner" : "cover"
-                            )
-                          }
-                        >
-                          {releaseCardLayout === "cover" ? (
-                            <IconCardCover className="menu-item-icon" />
-                          ) : (
-                            <IconCardBanner className="menu-item-icon" />
-                          )}
-                          {releaseCardLayout === "cover"
-                            ? "Cover view"
-                            : "Banner view"}
-                        </button>
+                        <ReleaseCardLayoutMenu
+                          value={releaseCardLayout}
+                          onChange={setReleaseCardLayoutPersisted}
+                        />
                       )}
                       {section === "overview" &&
                         overviewTab === "related" &&
                         onSetOrientation && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const order: CardOrientation[] = [
-                                "portrait",
-                                "landscape",
-                                "banner",
-                                "badge",
-                                "round",
-                                "icons",
-                                "list",
-                              ];
-                              const i = Math.max(0, order.indexOf(cardOrientation));
-                              onSetOrientation(order[(i + 1) % order.length]!);
-                            }}
-                          >
-                            <IconCardBanner className="menu-item-icon" />
-                            Card layout: {cardOrientation === "icons" ? "logo" : cardOrientation}
-                          </button>
+                          <CardOrientationMenu
+                            value={cardOrientation}
+                            onChange={onSetOrientation}
+                            includeBadge
+                          />
                         )}
                       {showAudioPlayer ? (
                         <button

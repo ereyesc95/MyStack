@@ -7,7 +7,7 @@ from pathlib import Path
 from app.paths import DATA_DIR
 
 CACHE_DIR = DATA_DIR / "overview_cache"
-OVERVIEW_CACHE_VERSION = 18  # related_media counts (franchise + subject links)
+OVERVIEW_CACHE_VERSION = 20  # ended-band official + multi-member overrides false solo type
 
 
 def _cache_path(band_id: int, orientation: str) -> Path:

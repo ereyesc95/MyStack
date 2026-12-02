@@ -156,8 +156,10 @@ import MyStackIcon from "../MyStackIcon";
 import PlaylistBoot from "../PlaylistBoot";
 import ReleaseCardLayoutPicker from "../ReleaseCardLayoutPicker";
 import {
-  IconCardBanner,
-  IconCardCover,
+  CardOrientationMenu,
+  ReleaseCardLayoutMenu,
+} from "../ViewModeMenu";
+import {
   IconCheck,
   IconMediaGames,
   IconVideo,
@@ -4974,22 +4976,28 @@ export default function SeriesSubseriesPage({
                   : "Add to universe"
               }
               menuChrome={
-                stacked && showMediaLayoutPicker ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCardLayoutPersisted(
-                        cardLayout === "cover" ? "banner" : "cover"
-                      )
-                    }
-                  >
-                    {cardLayout === "cover" ? (
-                      <IconCardCover className="menu-item-icon" />
-                    ) : (
-                      <IconCardBanner className="menu-item-icon" />
-                    )}
-                    {cardLayout === "cover" ? "Cover view" : "Banner view"}
-                  </button>
+                stacked &&
+                (showMediaLayoutPicker ||
+                  (tab === "overview" &&
+                    overviewTab === "related" &&
+                    Boolean(onSetOrientation))) ? (
+                  <>
+                    {showMediaLayoutPicker ? (
+                      <ReleaseCardLayoutMenu
+                        value={cardLayout}
+                        onChange={setCardLayoutPersisted}
+                      />
+                    ) : null}
+                    {tab === "overview" &&
+                    overviewTab === "related" &&
+                    onSetOrientation ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                        includeBadge
+                      />
+                    ) : null}
+                  </>
                 ) : undefined
               }
               onEditAbout={

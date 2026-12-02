@@ -42,7 +42,6 @@ import type {
   MusicCatalogScope,
   MusicDashboard,
   MusicTab,
-  ReleaseCardLayout,
   UserPlaylist,
 } from "../../types";
 import { EMPTY_DASHBOARD } from "../../types";
@@ -78,6 +77,11 @@ import AppMenu from "../AppMenu";
 import CardOrientationPicker from "../CardOrientationPicker";
 import CollectionLayoutPicker from "../CollectionLayoutPicker";
 import ReleaseCardLayoutPicker from "../ReleaseCardLayoutPicker";
+import ViewModeMenu, {
+  CardOrientationMenu,
+  CollectionLayoutMenu,
+  ReleaseCardLayoutMenu,
+} from "../ViewModeMenu";
 import ModuleTopBar, { type MediaOption } from "../ModuleTopBar";
 import type { ArtistOverviewTab, ArtistSection } from "../../types";
 import {
@@ -128,14 +132,9 @@ import TourShowPage from "./artist/TourShowPage";
 import { useBeatPulse } from "../../useBeatPulse";
 import {
   IconAddArtist,
-  IconCardBanner,
-  IconCardCover,
-  IconCardLandscape,
-  IconCardPortrait,
   IconDisc,
   IconHeadphones,
   IconLineup,
-  IconList,
   IconPencil,
   IconStar,
   IconUniverse,
@@ -1880,65 +1879,19 @@ export default function MusicModule({
                       ) : null}
                       {showArtistTools ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                catalogScope === "albums" ||
-                                catalogScope === "singles"
-                              ) {
-                                const opts: ReleaseCardLayout[] = [
-                                  "cover",
-                                  "banner",
-                                  "list",
-                                ];
-                                const i = opts.indexOf(albumCardLayout);
-                                setAlbumCardLayoutPersisted(
-                                  opts[(i + 1) % opts.length]!
-                                );
-                              } else {
-                                const opts: CardOrientation[] = [
-                                  "portrait",
-                                  "landscape",
-                                  "banner",
-                                  "round",
-                                  "icons",
-                                  "list",
-                                ];
-                                const i = opts.indexOf(cardOrientation);
-                                onSetOrientation(
-                                  opts[(i + 1) % opts.length]!
-                                );
-                              }
-                            }}
-                          >
-                            {catalogScope === "albums" ||
-                            catalogScope === "singles" ? (
-                              albumCardLayout === "banner" ? (
-                                <IconCardBanner className="menu-item-icon" />
-                              ) : albumCardLayout === "list" ? (
-                                <IconList className="menu-item-icon" />
-                              ) : (
-                                <IconCardCover className="menu-item-icon" />
-                              )
-                            ) : cardOrientation === "portrait" ? (
-                              <IconCardPortrait className="menu-item-icon" />
-                            ) : cardOrientation === "landscape" ? (
-                              <IconCardLandscape className="menu-item-icon" />
-                            ) : cardOrientation === "list" ? (
-                              <IconList className="menu-item-icon" />
-                            ) : (
-                              <IconCardBanner className="menu-item-icon" />
-                            )}
-                            {catalogScope === "albums" ||
-                            catalogScope === "singles"
-                              ? `${albumCardLayout[0]!.toUpperCase()}${albumCardLayout.slice(1)} view`
-                              : `${
-                                  cardOrientation === "icons"
-                                    ? "Logo"
-                                    : `${cardOrientation[0]!.toUpperCase()}${cardOrientation.slice(1)}`
-                                } view`}
-                          </button>
+                          {catalogScope === "albums" ||
+                          catalogScope === "singles" ? (
+                            <ReleaseCardLayoutMenu
+                              value={albumCardLayout}
+                              onChange={setAlbumCardLayoutPersisted}
+                              includeList
+                            />
+                          ) : (
+                            <CardOrientationMenu
+                              value={cardOrientation}
+                              onChange={onSetOrientation}
+                            />
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1967,66 +1920,18 @@ export default function MusicModule({
                         </>
                       ) : null}
                       {tab === "collection" && collectionHasItems ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const opts: CollectionBrowseLayout[] = [
-                              "cover",
-                              "banner",
-                              "list",
-                            ];
-                            const cur =
-                              collectionView === "shelf"
-                                ? "list"
-                                : collectionView;
-                            const i = opts.indexOf(cur);
-                            setCollectionViewPersisted(
-                              opts[(i + 1) % opts.length]!
-                            );
-                          }}
-                        >
-                          {collectionView === "cover" ? (
-                            <IconCardCover className="menu-item-icon" />
-                          ) : collectionView === "banner" ? (
-                            <IconCardBanner className="menu-item-icon" />
-                          ) : (
-                            <IconList className="menu-item-icon" />
-                          )}
-                          {`${(collectionView === "shelf" ? "list" : collectionView)[0]!.toUpperCase()}${(collectionView === "shelf" ? "list" : collectionView).slice(1)} view`}
-                        </button>
+                        <CollectionLayoutMenu
+                          value={collectionView}
+                          onChange={setCollectionViewPersisted}
+                        />
                       ) : null}
                       {tab === "events" ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const opts = EVENTS_LAYOUT_OPTIONS.map(
-                                (o) => o.id
-                              );
-                              const i = Math.max(
-                                0,
-                                opts.indexOf(eventsCardLayout)
-                              );
-                              setEventsCardLayout(
-                                opts[(i + 1) % opts.length]!
-                              );
-                            }}
-                          >
-                            {eventsCardLayout === "portrait" ? (
-                              <IconCardPortrait className="menu-item-icon" />
-                            ) : eventsCardLayout === "landscape" ? (
-                              <IconCardLandscape className="menu-item-icon" />
-                            ) : eventsCardLayout === "list" ? (
-                              <IconList className="menu-item-icon" />
-                            ) : (
-                              <IconCardBanner className="menu-item-icon" />
-                            )}
-                            {`${
-                              eventsCardLayout === "logos"
-                                ? "Logo"
-                                : `${eventsCardLayout[0]!.toUpperCase()}${eventsCardLayout.slice(1)}`
-                            } view`}
-                          </button>
+                          <ViewModeMenu
+                            value={eventsCardLayout}
+                            options={EVENTS_LAYOUT_OPTIONS}
+                            onChange={setEventsCardLayout}
+                          />
                           <button
                             type="button"
                             onClick={() =>

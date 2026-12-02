@@ -91,9 +91,9 @@ import MediaInlineSearch from "../MediaInlineSearch";
 import CardOrientationPicker from "../../CardOrientationPicker";
 import ReleaseCardLayoutPicker from "../../ReleaseCardLayoutPicker";
 import {
-  IconCardBanner,
-  IconCardCover,
-} from "../../MenuIcons";
+  CardOrientationMenu,
+  ReleaseCardLayoutMenu,
+} from "../../ViewModeMenu";
 import { useReleaseCardLayout } from "../../../releaseCardLayoutStore";
 import ArtistAbout from "./ArtistAbout";
 import ArtistVariousAbout from "./ArtistVariousAbout";
@@ -1173,7 +1173,8 @@ export default function ArtistPage({
             )}
             {topStatus && <span className="muted">{topStatus}</span>}
             {busy && <span className="muted">{busy}</span>}
-            {section === "overview" &&
+            {!portraitMenuChrome &&
+              section === "overview" &&
               (overviewTab === "related" ||
                 (data?.is_various_artists && overviewTab === "artists")) &&
               onSetOrientation && (
@@ -1209,31 +1210,37 @@ export default function ArtistPage({
               editDataFlat
               editDataLabel="Artist data"
               menuChrome={
-                portraitMenuChrome ? (
+                portraitMenuChrome &&
+                (section === "audio" ||
+                  section === "video" ||
+                  section === "series" ||
+                  section === "library" ||
+                  section === "tours" ||
+                  (section === "overview" &&
+                    (overviewTab === "related" ||
+                      (data?.is_various_artists && overviewTab === "artists")) &&
+                    Boolean(onSetOrientation))) ? (
                   <>
                     {(section === "audio" ||
                       section === "video" ||
                       section === "series" ||
                       section === "library" ||
                       section === "tours") && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReleaseCardLayoutPersisted(
-                            releaseCardLayout === "cover" ? "banner" : "cover"
-                          )
-                        }
-                      >
-                        {releaseCardLayout === "cover" ? (
-                          <IconCardCover className="menu-item-icon" />
-                        ) : (
-                          <IconCardBanner className="menu-item-icon" />
-                        )}
-                        {releaseCardLayout === "cover"
-                          ? "Cover view"
-                          : "Banner view"}
-                      </button>
+                      <ReleaseCardLayoutMenu
+                        value={releaseCardLayout}
+                        onChange={setReleaseCardLayoutPersisted}
+                      />
                     )}
+                    {section === "overview" &&
+                      (overviewTab === "related" ||
+                        (data?.is_various_artists &&
+                          overviewTab === "artists")) &&
+                      onSetOrientation && (
+                        <CardOrientationMenu
+                          value={cardOrientation}
+                          onChange={onSetOrientation}
+                        />
+                      )}
                   </>
                 ) : null
               }
@@ -1678,6 +1685,11 @@ export default function ArtistPage({
             bandId={bandId}
             bandName={data.name}
             isAdmin={isAdmin}
+            memberIds={[
+              ...(data.solo_performer ? [data.solo_performer.id] : []),
+              ...(data.lineup?.touring || []).map((m) => m.id),
+            ]}
+            onSelectMember={setMemberModalId}
             onClose={() => setMemberModalId(null)}
             onOpenArtist={onOpenArtist}
             onDataChanged={load}

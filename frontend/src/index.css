@@ -698,6 +698,12 @@ html[data-phone] .app-menu-player-toggle {
   padding-left: 1.45rem;
 }
 
+.view-mode-menu__check {
+  margin-left: auto;
+  color: var(--accent);
+  opacity: 1;
+}
+
 /* Hub — 5 panes (row on web/landscape, column on portrait) */
 .hub-panes {
   display: flex;
@@ -2719,7 +2725,7 @@ html[data-phone] .app-menu-player-toggle {
 
 .dash-scroll--icons {
   display: flex;
-  gap: 0;
+  gap: 0.25rem;
   align-items: stretch;
   height: 100%;
   min-height: 0;
@@ -4032,7 +4038,7 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
 .books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons {
   display: flex;
   flex-wrap: nowrap;
-  gap: 0;
+  gap: 0.25rem;
   width: 100%;
   max-width: 100%;
   height: auto;
@@ -4176,7 +4182,7 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
 .movies-dashboard.music-dashboard--mobile-portrait .dash-scroll--icons {
   display: flex;
   flex-wrap: nowrap;
-  gap: 0;
+  gap: 0.25rem;
   width: 100%;
   max-width: 100%;
   height: auto;
@@ -8127,6 +8133,7 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
 .music-dashboard--tablet-landscape .dash-scroll--icons {
   align-items: center;
   justify-items: stretch;
+  gap: 0.25rem;
 }
 
 .music-dashboard--mobile-landscape .dash-icon-item,
@@ -10595,6 +10602,29 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   flex-direction: column;
   gap: var(--artist-meta-gap);
   margin: 0;
+  overflow: visible;
+}
+
+.artist-page:not(.artist-page--mobile-landscape)
+  .artist-about:not(.artist-about--stacked)
+  .artist-about__content:has(.artist-about__solo-lineup) {
+  height: auto !important;
+  overflow: visible;
+}
+
+.artist-page:not(.artist-page--mobile-landscape)
+  .artist-about:not(.artist-about--stacked)
+  .artist-about__content:has(.artist-about__solo-lineup)
+  .artist-about__bio-block {
+  min-height: 0;
+}
+
+.artist-page:not(.artist-page--mobile-landscape)
+  .artist-about:not(.artist-about--stacked)
+  .artist-about__content:has(.artist-about__solo-lineup)
+  .artist-about__bio-scroll {
+  min-height: 5rem;
+  max-height: 12rem;
 }
 
 .artist-about__tracks-title {
@@ -11223,8 +11253,52 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
 }
 
 .artist-member-modal {
+  position: relative;
   max-width: 40rem;
   width: calc(100vw - 2rem);
+}
+
+.artist-member-modal--nav .artist-member-modal__body {
+  padding-inline: 2.35rem;
+}
+
+.artist-member-modal__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.artist-member-modal__nav:hover,
+.artist-member-modal__nav:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  outline: none;
+}
+
+.artist-member-modal__nav svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.artist-member-modal__nav--prev {
+  left: 0.35rem;
+}
+
+.artist-member-modal__nav--next {
+  right: 0.35rem;
 }
 
 .artist-member-modal__header {
@@ -22775,7 +22849,37 @@ button.lyrics-status-badge--icon-only {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.artist-page--mobile-portrait .series-related .artist-related__grid.artist-grid--banner,
+.artist-page--stacked .series-related .artist-related__grid.artist-grid--banner,
+.artist-page--mobile-portrait .artist-related__grid.artist-grid--banner,
+.artist-page--stacked .artist-related__grid.artist-grid--banner,
+.artist-page--tablet-portrait .artist-related__grid.artist-grid--banner,
+.artist-page--mobile-portrait .series-related .artist-related__grid.artist-grid--list,
+.artist-page--stacked .series-related .artist-related__grid.artist-grid--list,
+.artist-page--mobile-portrait .artist-related__grid.artist-grid--list,
+.artist-page--stacked .artist-related__grid.artist-grid--list,
+.artist-page--tablet-portrait .artist-related__grid.artist-grid--list {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.artist-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner):not(.artist-grid--list),
+.artist-page--mobile-portrait .artist-related__grid:not(.artist-grid--banner):not(.artist-grid--list),
+.series-subseries-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner):not(.artist-grid--list),
+.series-subseries-page--mobile-portrait .artist-related .artist-related__grid:not(.artist-grid--banner):not(.artist-grid--list) {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.artist-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner) .artist-card--landscape,
+.artist-page--mobile-portrait .artist-related__grid:not(.artist-grid--banner) .artist-card--landscape,
+.series-subseries-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner) .artist-card--landscape,
+.series-subseries-page--mobile-portrait .artist-related .artist-related__grid:not(.artist-grid--banner) .artist-card--landscape,
+.artist-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner) .artist-card--portrait,
+.artist-page--mobile-portrait .artist-related__grid:not(.artist-grid--banner) .artist-card--portrait,
+.series-subseries-page--mobile-portrait .series-related .artist-related__grid:not(.artist-grid--banner) .artist-card--portrait,
+.series-subseries-page--mobile-portrait .artist-related .artist-related__grid:not(.artist-grid--banner) .artist-card--portrait {
+  min-height: 0;
 }
 
 .artist-page--mobile-portrait .series-related .artist-related-card-wrap,
@@ -34411,25 +34515,76 @@ button.series-audio-player__source-link:focus-visible {
   position: relative;
   inset: auto;
 }
-.artist-about__solo-lineup { margin-top: 0.75rem; }
+.artist-about__solo-lineup {
+  margin-top: 0.75rem;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .artist-about__solo-lineup--centered {
   display: flex;
   justify-content: center;
 }
-.artist-about__solo-lineup-split { display: flex; gap: 1.25rem; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; }
+.artist-about__solo-lineup-glass {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.artist-about__solo-lineup-split {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+}
 .artist-about__solo-lineup-split--centered {
   justify-content: center;
   width: 100%;
 }
-.artist-about__solo-lineup-label { margin: 0 0 0.45rem; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
-.artist-about__solo-lineup-support { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+.artist-about__solo-lineup-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.artist-about__solo-lineup-label {
+  margin: 0 0 0.45rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.artist-about__solo-lineup-support {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem;
+}
 .artist-about__solo-performer-card {
   --lineup-photo: 4.5rem;
-  max-width: calc(var(--lineup-photo) + 2rem);
+  width: auto;
+  min-width: var(--lineup-photo);
+  max-width: min(100%, calc(var(--lineup-photo) + 2rem));
+  box-sizing: border-box;
+}
+.artist-page--mobile-portrait .artist-about__solo-performer-card {
+  --lineup-photo: clamp(3.75rem, 22vw, 4.5rem);
+  width: auto;
+  min-width: var(--lineup-photo);
+  max-width: 100%;
+  margin-inline: auto;
+}
+.artist-page--mobile-portrait
+  .artist-about__solo-lineup-support
+  .artist-lineup-card {
+  --lineup-photo: clamp(3.25rem, 18vw, 4rem);
+  width: auto;
+  min-width: var(--lineup-photo);
+  max-width: 100%;
 }
 .artist-about__solo-performer-card .artist-lineup-card__photo {
   width: var(--lineup-photo);
   height: var(--lineup-photo);
+  max-width: 100%;
   aspect-ratio: 1;
   border-radius: 50%;
   overflow: hidden;
@@ -36442,7 +36597,8 @@ button.series-audio-player__source-link:focus-visible {
   width: 100%;
 }
 .hobbies-hub__card-wrap:hover .hobbies-hub__card-edit,
-.hobbies-hub__card-wrap:focus-within .hobbies-hub__card-edit {
+.hobbies-hub__card-wrap:focus-within .hobbies-hub__card-edit,
+.hobbies-hub__card-wrap.is-revealed .hobbies-hub__card-edit {
   opacity: 1;
   pointer-events: auto;
 }
@@ -36554,7 +36710,8 @@ button.series-audio-player__source-link:focus-visible {
   flex-direction: column;
   justify-content: center;
 }
-.hobbies-hub__card--icons:hover .hobbies-hub__card-footer {
+.hobbies-hub__card--icons:hover .hobbies-hub__card-footer,
+.hobbies-hub__card-wrap.is-revealed .hobbies-hub__card--icons .hobbies-hub__card-footer {
   transform: scale(1.06);
 }
 .hobbies-hub__card--list {
@@ -36618,7 +36775,8 @@ button.series-audio-player__source-link:focus-visible {
 }
 .hobbies-hub__card:hover:not(:disabled) .hobbies-hub__card-bg,
 .hobbies-hub__card:focus-visible .hobbies-hub__card-bg,
-.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-bg {
+.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-bg,
+.hobbies-hub__card-wrap.is-revealed .hobbies-hub__card:not(:disabled) .hobbies-hub__card-bg {
   transform: scale(1.08);
   filter: brightness(0.72);
 }
@@ -36633,7 +36791,8 @@ button.series-audio-player__source-link:focus-visible {
 }
 .hobbies-hub__card:hover:not(:disabled) .hobbies-hub__card-dim,
 .hobbies-hub__card:focus-visible .hobbies-hub__card-dim,
-.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-dim {
+.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-dim,
+.hobbies-hub__card-wrap.is-revealed .hobbies-hub__card:not(:disabled) .hobbies-hub__card-dim {
   opacity: 1;
 }
 .hobbies-hub__card-footer {
@@ -36654,7 +36813,8 @@ button.series-audio-player__source-link:focus-visible {
 }
 .hobbies-hub__card:hover:not(:disabled) .hobbies-hub__card-footer,
 .hobbies-hub__card:focus-visible .hobbies-hub__card-footer,
-.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-footer {
+.hobbies-hub__card-wrap:hover .hobbies-hub__card:not(:disabled) .hobbies-hub__card-footer,
+.hobbies-hub__card-wrap.is-revealed .hobbies-hub__card:not(:disabled) .hobbies-hub__card-footer {
   opacity: 1;
 }
 .hobbies-hub__card-brand {
@@ -37662,13 +37822,95 @@ button.series-audio-player__source-link:focus-visible {
   padding: 0.2rem;
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
-.files-module__search-toggle:hover {
-  color: var(--text);
+.files-module__search-toggle:hover,
+.files-module__search-toggle.is-active {
+  color: var(--accent, var(--text));
 }
 .files-module__search.is-open .files-module__search-toggle {
   opacity: 0;
   pointer-events: none;
   transform: translateX(-0.35rem);
+}
+.files-module__search-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid transparent;
+  transition:
+    grid-template-rows 0.22s ease,
+    opacity 0.18s ease,
+    border-color 0.22s ease;
+}
+.files-module__search-drawer.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  border-bottom-color: var(--border);
+}
+.files-module__search-drawer-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.85rem;
+  transition: padding 0.22s ease;
+}
+.files-module__search-drawer.is-open .files-module__search-drawer-inner {
+  padding: 0.45rem 0.85rem;
+}
+.files-module__search-drawer-icon {
+  flex-shrink: 0;
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--text-muted);
+}
+
+/* Physical collection browse (Movies/Series/Books/Games) */
+.physical-collection-browse__subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.physical-collection-browse__view-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.physical-collection-browse .collection-table thead th {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.68rem;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+}
+.physical-collection-browse__cards--portrait .media-release-card__cover {
+  aspect-ratio: 2 / 3;
+}
+.physical-collection-browse__card-ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text) 8%, var(--bg-elevated));
+}
+.physical-collection-browse__card-franchise {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.physical-collection-browse__card-franchise:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .files-module__search-panel {
   display: flex;
@@ -39010,12 +39252,22 @@ html[data-phone] .global-music-bar__viz-hit {
     0 0 18px rgba(0, 0, 0, 0.55),
     0 0 2px rgba(0, 0, 0, 0.9);
 }
-.music-visualizer.is-portrait .music-visualizer__synced {
+.music-visualizer.is-portrait .music-visualizer__synced:not(.music-visualizer__synced--over-transport) {
   left: 1rem;
   right: 1rem;
   max-width: none;
   text-align: center;
   bottom: max(5rem, calc(env(safe-area-inset-bottom) + 4.2rem));
+}
+.music-visualizer__synced--over-transport {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: calc(100% + 0.15rem);
+  z-index: 2;
+  max-width: none;
+  text-align: center;
+  pointer-events: none;
 }
 .music-visualizer__synced-line {
   margin: 0.12rem 0;
@@ -39088,8 +39340,15 @@ html[data-phone] .global-music-bar__viz-hit {
   color: var(--accent);
   background: rgba(0, 0, 0, 0.62);
 }
-.music-visualizer.is-portrait .music-visualizer__lyrics-toggle {
+.music-visualizer.is-portrait .music-visualizer__lyrics-toggle:not(.music-visualizer__lyrics-toggle--inline) {
   bottom: max(4rem, calc(env(safe-area-inset-bottom) + 3.4rem));
+}
+.music-visualizer__lyrics-toggle--inline {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  justify-self: end;
+  flex: 0 0 auto;
 }
 .music-visualizer__chrome {
   position: absolute;
@@ -39248,13 +39507,38 @@ html[data-phone] .global-music-bar__viz-hit {
 .music-visualizer__album-title {
   font-size: 0.78rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(255, 220, 160, 0.9);
+  letter-spacing: 0.01em;
+  text-transform: none;
+  /* Accent from sampled/theme cover when available; else normal chrome text. */
+  color: var(--accent, rgba(255, 255, 255, 0.88));
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  max-width: none;
+  line-height: 1.25;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+.music-visualizer.is-landscape .music-visualizer__album-title {
+  white-space: normal;
+  overflow: visible;
+  max-width: min(28rem, 52vw);
+}
+.music-visualizer.is-portrait .music-visualizer__album-title {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: min(16rem, 46vw);
+}
+.music-visualizer.is-portrait .music-visualizer__album-title.billboard-text--scroll .billboard-text-inner {
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  animation: billboard-pan var(--scroll-duration, 6s) linear infinite;
+}
+.music-visualizer__transport-row {
+  display: contents;
 }
 .music-visualizer__transport {
   display: flex;
@@ -39263,6 +39547,9 @@ html[data-phone] .global-music-bar__viz-hit {
   gap: 1.1rem;
   justify-self: center;
   grid-column: 2;
+}
+.music-visualizer__transport-end-spacer {
+  display: none;
 }
 .music-visualizer__chrome-spacer {
   min-width: 0;
@@ -39413,19 +39700,51 @@ html[data-phone] .global-music-bar__viz-hit {
   border: 0;
 }
 .music-visualizer.is-portrait .music-visualizer__chrome-inner {
-  grid-template-columns: 1fr;
-  justify-items: center;
-  text-align: center;
-  gap: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-items: stretch;
+  text-align: left;
+  gap: 0.65rem;
+  padding-top: 0.35rem;
+  min-height: 9.5rem;
+}
+.music-visualizer.is-portrait .music-visualizer__chrome-dim {
+  height: 14rem;
 }
 .music-visualizer.is-portrait .music-visualizer__meta {
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   width: 100%;
+  max-width: none;
+  text-align: left;
+}
+.music-visualizer.is-portrait .music-visualizer__text {
+  text-align: left;
+}
+.music-visualizer.is-portrait .music-visualizer__transport-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+  position: relative;
+  min-height: 3.6rem;
 }
 .music-visualizer.is-portrait .music-visualizer__transport {
-  grid-column: 1;
+  grid-column: 2;
+  justify-self: center;
 }
-.music-visualizer.is-landscape .music-visualizer__chrome-inner > :last-child:not(.music-visualizer__transport) {
+.music-visualizer.is-portrait .music-visualizer__lyrics-toggle--inline,
+.music-visualizer.is-portrait .music-visualizer__transport-end-spacer {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+}
+.music-visualizer.is-portrait .music-visualizer__transport-end-spacer {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.music-visualizer.is-landscape .music-visualizer__chrome-inner > :last-child:not(.music-visualizer__transport):not(.music-visualizer__transport-row) {
   /* Keep right column empty so transport stays centered. */
   min-width: 0;
 }

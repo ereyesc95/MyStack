@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchArtistDetails, uploadArtistPhoto } from "../../../api";
 import type { ArtistDetails } from "../../../types";
 import { IconEditProfile } from "../../MenuIcons";
@@ -12,6 +12,8 @@ type Props = {
   bandId: number;
   bandName: string;
   isAdmin?: boolean;
+  memberIds?: number[];
+  onSelectMember?: (artistId: number) => void;
   onClose: () => void;
   onOpenArtist: (bandId: number) => void;
   onDataChanged: () => void;
@@ -46,6 +48,8 @@ export default function ArtistMemberModal({
   bandId,
   bandName,
   isAdmin = false,
+  memberIds,
+  onSelectMember,
   onClose,
   onOpenArtist,
   onDataChanged,
@@ -61,6 +65,51 @@ export default function ArtistMemberModal({
     urls: Record<string, string>;
   } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const navIds = useMemo(() => {
+    if (!memberIds?.length) return [];
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (const id of memberIds) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [memberIds]);
+  const currentIdx = navIds.indexOf(artistId);
+  const canNavigate =
+    !editing && Boolean(onSelectMember) && navIds.length > 1 && currentIdx >= 0;
+
+  const goPrev = () => {
+    if (!canNavigate || !onSelectMember) return;
+    onSelectMember(navIds[(currentIdx - 1 + navIds.length) % navIds.length]!);
+  };
+
+  const goNext = () => {
+    if (!canNavigate || !onSelectMember) return;
+    onSelectMember(navIds[(currentIdx + 1) % navIds.length]!);
+  };
+
+  useEffect(() => {
+    if (!canNavigate || external) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        onSelectMember?.(
+          navIds[(currentIdx - 1 + navIds.length) % navIds.length]!
+        );
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        onSelectMember?.(navIds[(currentIdx + 1) % navIds.length]!);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canNavigate, external, currentIdx, navIds, onSelectMember]);
 
   const reload = () => {
     setLoading(true);
@@ -112,9 +161,51 @@ export default function ArtistMemberModal({
     <>
       <ModalPortal onClose={onClose}>
         <div
-          className="modal-panel artist-member-modal"
+          className={`modal-panel artist-member-modal${
+            canNavigate ? " artist-member-modal--nav" : ""
+          }`}
           onMouseDown={(e) => e.stopPropagation()}
         >
+          {canNavigate && (
+            <>
+              <button
+                type="button"
+                className="artist-member-modal__nav artist-member-modal__nav--prev"
+                aria-label="Previous member"
+                title="Previous member"
+                onClick={goPrev}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M15 6l-6 6 6 6"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="artist-member-modal__nav artist-member-modal__nav--next"
+                aria-label="Next member"
+                title="Next member"
+                onClick={goNext}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M9 6l6 6-6 6"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </>
+          )}
           <div className="modal-panel-header artist-member-modal__header">
             <div className="artist-member-modal__header-actions">
               {isAdmin && data && (

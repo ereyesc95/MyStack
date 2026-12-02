@@ -14,6 +14,10 @@ import {
   getCachedPhysicalOwnership,
   prefetchPhysicalOwnership,
 } from "../mediaCollectionsCache";
+import { withMediaAccess } from "../mediaFileUrl";
+import CollectionLayoutPicker, {
+  type CollectionLayout,
+} from "./CollectionLayoutPicker";
 import ExpandableFilterSearch from "./ExpandableFilterSearch";
 import { IconImport } from "./MenuIcons";
 
@@ -22,12 +26,25 @@ export type PhysicalCollectionBrowseApi = {
   exportExcel: () => void;
 };
 
+type SortCol = "title" | "franchise" | "genres" | "year" | "autographs";
+
+const COLUMNS: { key: SortCol; label: string }[] = [
+  { key: "title", label: "TITLE" },
+  { key: "franchise", label: "FRANCHISE" },
+  { key: "genres", label: "GENRES" },
+  { key: "year", label: "YEAR" },
+  { key: "autographs", label: "AUTOGRAPHS" },
+];
+
 type Props = {
   module: LeafOwnershipModule;
   unitNoun?: string;
   showSigned?: boolean;
+  view?: CollectionLayout;
+  onViewChange?: (next: CollectionLayout) => void;
   manageApiRef?: MutableRefObject<PhysicalCollectionBrowseApi | null>;
   onOpenItem: (item: PhysicalOwnershipItem) => void;
+  onOpenFranchise?: (item: PhysicalOwnershipItem) => void;
   onInventoryChange?: (count: number) => void;
   belowFilters?: ReactNode;
 };
@@ -41,12 +58,60 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+function PillList({ items }: { items: string[] }) {
+  if (!items.length) return <>—</>;
+  const shown = items.slice(0, 2);
+  const rest = items.slice(2);
+  return (
+    <span className="collection-pills">
+      {shown.map((label) => (
+        <span key={label} className="collection-pill">
+          {label}
+        </span>
+      ))}
+      {rest.length > 0 ? (
+        <span
+          className="collection-pill collection-pill--more"
+          title={rest.join(", ")}
+        >
+          +{rest.length}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function itemAutographs(item: PhysicalOwnershipItem): string[] {
+  const list = (item.autographs || []).filter(Boolean);
+  if (list.length > 0) return list;
+  if (item.signed) return ["Signed"];
+  return [];
+}
+
+function itemSortKey(item: PhysicalOwnershipItem, col: SortCol): string {
+  switch (col) {
+    case "title":
+      return (item.title || item.folder_path || "").toLowerCase();
+    case "franchise":
+      return (item.franchise || "").toLowerCase();
+    case "genres":
+      return (item.genres || []).join(", ").toLowerCase();
+    case "year":
+      return String(item.year || "");
+    case "autographs":
+      return itemAutographs(item).join(", ").toLowerCase();
+  }
+}
+
 export default function PhysicalCollectionBrowse({
   module,
   unitNoun = "item",
-  showSigned = false,
+  showSigned: _showSigned = false,
+  view,
+  onViewChange,
   manageApiRef,
   onOpenItem,
+  onOpenFranchise,
   onInventoryChange,
   belowFilters,
 }: Props) {
@@ -59,11 +124,18 @@ export default function PhysicalCollectionBrowse({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [localView, setLocalView] = useState<CollectionLayout>("list");
+  const [sortCol, setSortCol] = useState<SortCol>("franchise");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [importPreview, setImportPreview] = useState<{
     counts: Record<string, number>;
     rows: Record<string, unknown>[];
   } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const activeView: CollectionLayout = view ?? localView;
+  const handleViewChange = onViewChange ?? setLocalView;
+  const showInlineLayoutPicker = view === undefined;
 
   const reload = useCallback(
     (force = true) => {
@@ -98,17 +170,44 @@ export default function PhysicalCollectionBrowse({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [module]);
 
+  const toggleSort = (col: SortCol) => {
+    if (sortCol === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortCol(col);
+      setSortDir("asc");
+    }
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((it) => {
-      const hay = [it.title, it.franchise, it.year, it.folder_path]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
+    const list = !q
+      ? items
+      : items.filter((it) => {
+          const hay = [
+            it.title,
+            it.franchise,
+            it.year,
+            it.folder_path,
+            ...(it.genres || []),
+            ...itemAutographs(it),
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const av = itemSortKey(a, sortCol);
+      const bv = itemSortKey(b, sortCol);
+      if (av !== bv) return av.localeCompare(bv, undefined, { numeric: true }) * dir;
+      return (a.title || "").localeCompare(b.title || "", undefined, {
+        sensitivity: "base",
+        numeric: true,
+      });
     });
-  }, [items, search]);
+  }, [items, search, sortCol, sortDir]);
 
   const onExport = useCallback(async () => {
     setBusy("Exporting…");
@@ -187,16 +286,34 @@ export default function PhysicalCollectionBrowse({
 
   const empty = !loading && items.length === 0;
   const emptyFiltered = !loading && items.length > 0 && filtered.length === 0;
+  const isCardView = activeView === "cover" || activeView === "banner";
+  const isBannerView = activeView === "banner";
+  const portraitCover =
+    module === "movies" || module === "series" || module === "books";
 
   return (
     <div className="collection-browse physical-collection-browse">
       <div className="artist-browse-sticky">
-        <div className="filter-subbar filter-subbar--single">
+        <div
+          className={`filter-subbar${
+            showInlineLayoutPicker
+              ? " physical-collection-browse__subbar"
+              : " filter-subbar--single"
+          }`}
+        >
           <ExpandableFilterSearch
             value={search}
             onChange={setSearch}
             placeholder={`Search ${unitNoun}s…`}
           />
+          {showInlineLayoutPicker ? (
+            <div className="physical-collection-browse__view-toggle">
+              <CollectionLayoutPicker
+                value={activeView}
+                onChange={handleViewChange}
+              />
+            </div>
+          ) : null}
         </div>
         {busy ? <p className="muted collection-browse__status">{busy}</p> : null}
         {error ? <p className="error collection-browse__status">{error}</p> : null}
@@ -253,45 +370,169 @@ export default function PhysicalCollectionBrowse({
         <div className="collection-browse__empty">
           <p>No items match these filters.</p>
         </div>
+      ) : isCardView ? (
+        <div
+          className={`media-release-grid collection-cards physical-collection-browse__cards${
+            isBannerView
+              ? " media-release-grid--banner collection-cards--banner"
+              : ` collection-cards--cover${
+                  portraitCover ? " physical-collection-browse__cards--portrait" : ""
+                }`
+          }`}
+        >
+          {filtered.map((it) => {
+            const title = it.title || it.folder_path || unitNoun;
+            const artUrl = isBannerView
+              ? it.banner_url || it.cover_url
+              : it.cover_url || it.banner_url;
+            const logoUrl = it.logo_url;
+            return (
+              <article
+                key={String(it.id ?? it.folder_path)}
+                className={`media-release-card media-release-card--clickable collection-card${
+                  isBannerView ? " media-release-card--banner" : ""
+                }`}
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenItem(it)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpenItem(it);
+                  }
+                }}
+              >
+                <span className="media-release-card__cover">
+                  {artUrl ? (
+                    <img
+                      src={withMediaAccess(artUrl)}
+                      alt=""
+                      className="media-release-card__cover-img"
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                    />
+                  ) : (
+                    <span className="physical-collection-browse__card-ph">
+                      {title.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+                <span className="media-release-card__dim" aria-hidden />
+                <span className="media-release-card__hover">
+                  {logoUrl ? (
+                    <img
+                      src={withMediaAccess(logoUrl)}
+                      alt=""
+                      className="media-release-card__logo"
+                      draggable={false}
+                    />
+                  ) : (
+                    <span className="media-release-card__title-hover">
+                      {title}
+                    </span>
+                  )}
+                </span>
+                <span className="media-release-card__date">
+                  {it.franchise ? (
+                    onOpenFranchise ? (
+                      <button
+                        type="button"
+                        className="media-release-card__source-artist physical-collection-browse__card-franchise"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenFranchise(it);
+                        }}
+                      >
+                        {it.franchise}
+                      </button>
+                    ) : (
+                      <span className="media-release-card__source-artist">
+                        {it.franchise}
+                      </span>
+                    )
+                  ) : null}
+                  {it.year ? (
+                    <span className="media-release-card__date-label">
+                      {it.year}
+                    </span>
+                  ) : null}
+                </span>
+              </article>
+            );
+          })}
+        </div>
       ) : (
         <div className="collection-table-wrap">
           <table className="collection-table">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Franchise</th>
-                <th>Year</th>
-                {showSigned ? <th>Signed</th> : null}
-                <th aria-label="Actions" />
+                {COLUMNS.map((col) => (
+                  <th key={col.key}>
+                    <button type="button" onClick={() => toggleSort(col.key)}>
+                      {col.label}
+                      {sortCol === col.key
+                        ? sortDir === "asc"
+                          ? " ↑"
+                          : " ↓"
+                        : ""}
+                    </button>
+                  </th>
+                ))}
+                <th aria-label="ACTIONS" />
               </tr>
             </thead>
             <tbody>
-              {filtered.map((it) => (
-                <tr key={String(it.id ?? it.folder_path)}>
-                  <td>
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={() => onOpenItem(it)}
-                    >
-                      {it.title || it.folder_path || unitNoun}
-                    </button>
-                  </td>
-                  <td>{it.franchise || "—"}</td>
-                  <td>{it.year || "—"}</td>
-                  {showSigned ? <td>{it.signed ? "Yes" : "—"}</td> : null}
-                  <td>
-                    <button
-                      type="button"
-                      className="btn"
-                      title="Remove from Physical"
-                      onClick={() => void clearOwned(it)}
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((it) => {
+                const autographs = itemAutographs(it);
+                return (
+                  <tr key={String(it.id ?? it.folder_path)}>
+                    <td>
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => onOpenItem(it)}
+                      >
+                        {it.title || it.folder_path || unitNoun}
+                      </button>
+                    </td>
+                    <td>
+                      {it.franchise ? (
+                        onOpenFranchise ? (
+                          <button
+                            type="button"
+                            className="linkish"
+                            onClick={() => onOpenFranchise(it)}
+                          >
+                            {it.franchise}
+                          </button>
+                        ) : (
+                          it.franchise
+                        )
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td>
+                      <PillList items={it.genres || []} />
+                    </td>
+                    <td>{it.year || "—"}</td>
+                    <td>
+                      <PillList items={autographs} />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn"
+                        title="Remove from Physical"
+                        onClick={() => void clearOwned(it)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

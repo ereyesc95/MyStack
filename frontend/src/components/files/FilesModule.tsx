@@ -35,7 +35,11 @@ import {
   PlaybackCoverAtmosphere,
   useModuleHomeBeatPulse,
 } from "../../usePlaybackCoverBg";
-import { usePortraitMenuChrome } from "../../usePhoneLayout";
+import {
+  isPhoneLayout,
+  isPortraitMenuChrome,
+  useDeviceLayout,
+} from "../../usePhoneLayout";
 import ModuleWrappedButton from "../ModuleWrappedButton";
 import BrowseEmptyState from "../BrowseEmptyState";
 import ModuleWrapped, {
@@ -45,6 +49,7 @@ import type { ModuleWrappedItem } from "../../types";
 import type { MediaOption } from "../ModuleTopBar";
 import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
+import ViewModeMenu, { type ViewModeOption } from "../ViewModeMenu";
 import ConfirmDialog from "../ConfirmDialog";
 import ModalPortal from "../ModalPortal";
 import {
@@ -61,6 +66,12 @@ import {
 import ManageFilesModal from "./ManageFilesModal";
 
 type SortMode = "title" | "format" | "size";
+
+const FILES_SORT_OPTIONS: readonly ViewModeOption<SortMode>[] = [
+  { id: "title", label: "Title", Icon: IconList },
+  { id: "format", label: "Format", Icon: IconFileTags },
+  { id: "size", label: "Size", Icon: IconDownload },
+];
 
 const TAB_OVERFLOW = 6;
 
@@ -131,7 +142,9 @@ export default function FilesModule({
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [openAlert, setOpenAlert] = useState<string | null>(null);
   const wrappedYear = wrappedSeasonYear();
-  const portraitMenuChrome = usePortraitMenuChrome();
+  const deviceLayout = useDeviceLayout();
+  const portraitMenuChrome = isPortraitMenuChrome(deviceLayout);
+  const slideDownSearch = isPhoneLayout(deviceLayout) || portraitMenuChrome;
   const showHomeWrapped = wrappedYear != null;
   const globalMusic = useSyncExternalStore(
     subscribeGlobalMusic,
@@ -146,6 +159,7 @@ export default function FilesModule({
   });
   const searchRef = useRef<HTMLInputElement>(null);
   const searchRootRef = useRef<HTMLDivElement>(null);
+  const searchDrawerRef = useRef<HTMLDivElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const nsfwUnlocked = Boolean(getStoredProfile()?.nsfw_unlocked);
 
@@ -270,10 +284,10 @@ export default function FilesModule({
   useEffect(() => {
     if (!searchOpen) return;
     function onDoc(e: MouseEvent) {
-      if (
-        searchRootRef.current &&
-        !searchRootRef.current.contains(e.target as Node)
-      ) {
+      const target = e.target as Node;
+      const inToggle = Boolean(searchRootRef.current?.contains(target));
+      const inDrawer = Boolean(searchDrawerRef.current?.contains(target));
+      if (!inToggle && !inDrawer) {
         if (!search.trim()) setSearchOpen(false);
       }
     }
@@ -472,61 +486,74 @@ export default function FilesModule({
             <div
               ref={searchRootRef}
               className={`files-module__search${
-                searchOpen ? " is-open" : ""
-              }`}
+                !slideDownSearch && searchOpen ? " is-open" : ""
+              }${slideDownSearch ? " files-module__search--drawer" : ""}`}
             >
               <button
                 type="button"
-                className="files-module__search-toggle icon-btn"
-                onClick={() => setSearchOpen(true)}
+                className={`files-module__search-toggle icon-btn${
+                  slideDownSearch && (searchOpen || search.trim())
+                    ? " is-active"
+                    : ""
+                }`}
+                onClick={() =>
+                  slideDownSearch
+                    ? setSearchOpen((v) => !v)
+                    : setSearchOpen(true)
+                }
                 aria-label="Search"
+                aria-expanded={slideDownSearch ? searchOpen : undefined}
                 title="Search"
-                tabIndex={searchOpen ? -1 : 0}
-                aria-hidden={searchOpen}
+                tabIndex={!slideDownSearch && searchOpen ? -1 : 0}
+                aria-hidden={!slideDownSearch && searchOpen}
               >
                 <IconSearch />
               </button>
-              <div className="files-module__search-panel" aria-hidden={!searchOpen}>
-                <input
-                  ref={searchRef}
-                  type="search"
-                  className="files-module__search-input"
-                  placeholder="Search files…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  aria-label="Search files"
-                  tabIndex={searchOpen ? 0 : -1}
-                />
-                <button
-                  type="button"
-                  className="files-module__search-close"
-                  onClick={() => {
-                    setSearch("");
-                    setSearchOpen(false);
-                  }}
-                  aria-label="Close search"
-                  tabIndex={searchOpen ? 0 : -1}
-                >
-                  ×
-                </button>
-              </div>
+              {!slideDownSearch ? (
+                <div className="files-module__search-panel" aria-hidden={!searchOpen}>
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    className="files-module__search-input"
+                    placeholder="Search files…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Search files"
+                    tabIndex={searchOpen ? 0 : -1}
+                  />
+                  <button
+                    type="button"
+                    className="files-module__search-close"
+                    onClick={() => {
+                      setSearch("");
+                      setSearchOpen(false);
+                    }}
+                    aria-label="Close search"
+                    tabIndex={searchOpen ? 0 : -1}
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : null}
             </div>
-            <button
-              type="button"
-              className="catalog-scope-toggle catalog-scope-toggle--switch"
-              aria-label={sortLabel}
-              title={`Switch to ${nextSortLabel}`}
-              onClick={() => setSort(nextSort)}
-            >
-              {sort === "title" ? (
-                <IconList className="catalog-scope-toggle__icon" />
-              ) : sort === "format" ? (
-                <IconFileTags className="catalog-scope-toggle__icon" />
-              ) : (
-                <IconDownload className="catalog-scope-toggle__icon" />
-              )}
-              {sortLabel}
-            </button>
+            {!portraitMenuChrome ? (
+              <button
+                type="button"
+                className="catalog-scope-toggle catalog-scope-toggle--switch"
+                aria-label={sortLabel}
+                title={`Switch to ${nextSortLabel}`}
+                onClick={() => setSort(nextSort)}
+              >
+                {sort === "title" ? (
+                  <IconList className="catalog-scope-toggle__icon" />
+                ) : sort === "format" ? (
+                  <IconFileTags className="catalog-scope-toggle__icon" />
+                ) : (
+                  <IconDownload className="catalog-scope-toggle__icon" />
+                )}
+                {sortLabel}
+              </button>
+            ) : null}
             {isAdmin && activeTab ? (
               <input
                 ref={uploadRef}
@@ -550,12 +577,21 @@ export default function FilesModule({
               onSync={onSync ?? (() => {})}
               onChooseSource={onChooseSource}
               menuChrome={
-                portraitMenuChrome && showHomeWrapped ? (
-                  <ModuleWrappedButton
-                    year={wrappedYear!}
-                    variant="menu"
-                    onClick={() => setWrappedOpen(true)}
-                  />
+                portraitMenuChrome ? (
+                  <>
+                    {showHomeWrapped ? (
+                      <ModuleWrappedButton
+                        year={wrappedYear!}
+                        variant="menu"
+                        onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    <ViewModeMenu
+                      value={sort}
+                      options={FILES_SORT_OPTIONS}
+                      onChange={setSort}
+                    />
+                  </>
                 ) : null
               }
               showManageFiles={isAdmin}
@@ -587,6 +623,41 @@ export default function FilesModule({
           </>
         }
       />
+
+      {slideDownSearch ? (
+        <div
+          ref={searchDrawerRef}
+          className={`files-module__search-drawer${searchOpen ? " is-open" : ""}`}
+          aria-hidden={!searchOpen}
+          inert={searchOpen ? undefined : true}
+        >
+          <div className="files-module__search-drawer-inner">
+            <IconSearch className="files-module__search-drawer-icon" />
+            <input
+              ref={searchRef}
+              type="search"
+              className="files-module__search-input"
+              placeholder="Search files…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search files"
+              tabIndex={searchOpen ? 0 : -1}
+            />
+            <button
+              type="button"
+              className="files-module__search-close"
+              onClick={() => {
+                setSearch("");
+                setSearchOpen(false);
+              }}
+              aria-label="Close search"
+              tabIndex={searchOpen ? 0 : -1}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {nested.length > 0 ? (
         <div

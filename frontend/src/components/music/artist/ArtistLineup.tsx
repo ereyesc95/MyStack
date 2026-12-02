@@ -177,6 +177,8 @@ export default function ArtistLineup({
           bandId={bandId}
           bandName={bandName}
           isAdmin={isAdmin}
+          memberIds={members.map((m) => m.id)}
+          onSelectMember={setModalId}
           onClose={() => setModalId(null)}
           onOpenArtist={onOpenArtist}
           onDataChanged={onDataChanged}

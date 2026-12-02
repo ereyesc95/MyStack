@@ -14,13 +14,14 @@ import {
 } from "../../api";
 import { isGamesMobileGated, playGameClient } from "../../gamesMobile";
 import { pushRecentGameId } from "../../gamesRecent";
-import { useDeviceLayout } from "../../usePhoneLayout";
+import { isPortraitMenuChrome, useDeviceLayout } from "../../usePhoneLayout";
 import type { GamesOverviewTab, GamesSection } from "../../gamesRoute";
 import { saveReleaseReferrer } from "../../musicRoute";
 import type { CardOrientation, MoviesFilmCard } from "../../types";
 import AddToUniverseModal from "../AddToUniverseModal";
 import AppMenu from "../AppMenu";
 import CardOrientationPicker from "../CardOrientationPicker";
+import { CardOrientationMenu } from "../ViewModeMenu";
 import FranchiseQuiz from "../series/FranchiseQuiz";
 import SeriesGalleryPanel from "../series/SeriesGalleryPanel";
 import SeriesMediaGrid, {
@@ -92,6 +93,7 @@ export default function GamesMediaPage({
 }: Props) {
   const isLeaf = Boolean(gameId);
   const deviceLayout = useDeviceLayout();
+  const portraitMenuChrome = isPortraitMenuChrome(deviceLayout);
   const mobileGated = isGamesMobileGated(deviceLayout);
   const [data, setData] = useState<Ov | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -463,7 +465,8 @@ export default function GamesMediaPage({
         </button>
         <span className="header-title">{title}</span>
         <span className="spacer" />
-        {onSetOrientation &&
+        {!portraitMenuChrome &&
+        onSetOrientation &&
         !(section === "audio" && audioEmbed.mode === "release") ? (
           <CardOrientationPicker
             value={cardOrientation}
@@ -479,6 +482,17 @@ export default function GamesMediaPage({
             isAdmin={isAdmin}
             onSwitchProfile={onSwitchProfile}
             onEditProfile={onEditProfile}
+            menuChrome={
+              portraitMenuChrome &&
+              onSetOrientation &&
+              !(section === "audio" && audioEmbed.mode === "release") ? (
+                <CardOrientationMenu
+                  value={cardOrientation}
+                  onChange={onSetOrientation}
+                  includeBadge={!isLeaf}
+                />
+              ) : null
+            }
             onRefreshMetadata={
               isAdmin ? () => void handleRefreshMetadata() : undefined
             }

@@ -205,25 +205,65 @@ def _format_years(start: str | None, end: str | None) -> str | None:
     return f"{sy}–{ey}"
 
 
+def _band_breakup_date(band: Band) -> str | None:
+    """Final breakup date when the band has ended, else None."""
+    periods = _parse_activity_periods(
+        band.bnd_starting_dates, band.bnd_ending_dates
+    )
+    if not periods:
+        return None
+    last_end = (periods[-1].get("end") or "").strip()
+    return last_end or None
+
+
+def _norm_date_for_match(raw: str | None) -> str:
+    s = (raw or "").strip()
+    if ";" in s:
+        parts = [p.strip() for p in s.split(";") if p.strip()]
+        s = parts[-1] if parts else ""
+    return s.replace("-", ".").replace("/", ".")
+
+
+def _end_matches_breakup(member_end: str, band_end: str | None) -> bool:
+    """True when member's end date matches the band breakup date (same year or YYYY.MM.DD)."""
+    if not member_end or not band_end:
+        return False
+    m = _norm_date_for_match(member_end)
+    b = _norm_date_for_match(band_end)
+    if not m or not b:
+        return False
+    if m == b:
+        return True
+    return (
+        len(m) >= 4
+        and len(b) >= 4
+        and m[:4].isdigit()
+        and b[:4].isdigit()
+        and m[:4] == b[:4]
+    )
+
+
 def _participation_flags(
     arp: ArtistParticipation,
     founding_year: int | None,
+    band_end: str | None = None,
 ) -> dict[str, bool]:
     start = (arp.arp_start_dates or "").strip()
     end = (arp.arp_end_dates or "").strip()
     type_ids = _parse_ids(arp.arp_fk_participation_types)
     is_active = not end
+    ended_with_band = bool(end) and _end_matches_breakup(end, band_end)
     is_founding = 1 in type_ids
     if not is_founding and founding_year and start[:4].isdigit():
         is_founding = int(start[:4]) <= founding_year + 2
     is_former = bool(end) or 3 in type_ids
     is_touring = 2 in type_ids
-    # "Current" = still active official (or unmarked) — not touring, not ended.
+    # "Current" / Official = still active official (or unmarked), OR stayed
+    # until the band's breakup date (same year or YYYY.MM.DD) — not touring.
     # Type 0 alone must not keep a departed member on the current tab.
-    is_official = (
-        is_active
-        and not is_touring
-        and (0 in type_ids or not type_ids)
+    is_official = not is_touring and (
+        (is_active and (0 in type_ids or not type_ids))
+        or ended_with_band
     )
     return {
         "is_active": is_active,
@@ -241,6 +281,7 @@ def _lineup_entry(
     media_root: Path | None,
     artist_dir: Path | None,
     founding_year: int | None,
+    band_end: str | None = None,
 ) -> dict:
     from app.lineup_instruments import instrument_label
 
@@ -255,7 +296,7 @@ def _lineup_entry(
             label = instrument_label(db, iid)
             if label:
                 roles.append(label)
-    flags = _participation_flags(arp, founding_year)
+    flags = _participation_flags(arp, founding_year, band_end=band_end)
     deceased = bool((artist.art_death_date or "").strip())
     from app.gallery import member_signature_url
 
@@ -283,6 +324,7 @@ def _build_lineup(db: Session, band: Band, media_root: Path | None) -> dict:
     ).all()
     band_start = (band.bnd_starting_dates or "").split(";")[0].strip()[:4]
     founding_year = int(band_start) if band_start.isdigit() else None
+    band_end = _band_breakup_date(band)
     artist_dir = _artist_dir(media_root, band.bnd_name) if media_root else None
 
     from app.artist_admin import _is_band_mirror_artist
@@ -303,6 +345,7 @@ def _build_lineup(db: Session, band: Band, media_root: Path | None) -> dict:
                 media_root,
                 artist_dir,
                 founding_year,
+                band_end=band_end,
             )
         )
 
@@ -432,35 +475,64 @@ def _solo_performer(
 ) -> dict | None:
     if not _is_solo(db, band):
         return None
+    from app.artist_admin import _artist_looks_like_person
+
+    part_rows = db.scalars(
+        select(ArtistParticipation)
+        .where(ArtistParticipation.arp_fk_bands == band.bnd_id)
+        .order_by(ArtistParticipation.arp_id)
+    ).all()
+    non_mirror_parts: list[tuple[ArtistParticipation, Artist]] = []
+    non_touring_member_ids: set[int] = set()
+    for row in part_rows:
+        if not row.arp_fk_artists:
+            continue
+        cand = db.get(Artist, row.arp_fk_artists)
+        if not cand or _is_band_entity_artist(
+            db, cand, solo_band_id=band.bnd_id
+        ):
+            continue
+        non_mirror_parts.append((row, cand))
+        type_ids = _parse_ids(row.arp_fk_participation_types)
+        if 2 not in type_ids:
+            non_touring_member_ids.add(cand.art_id)
+
+    has_multi_member_history = len(non_touring_member_ids) > 1
+    if has_multi_member_history:
+        return None
+
+    band_name_cf = _display_name(band.bnd_name).casefold()
     artist: Artist | None = None
     arp: ArtistParticipation | None = None
     band_code = (band.bnd_code or "").strip()
 
     if band_code:
-        artist = db.scalars(
+        candidate = db.scalars(
             select(Artist).where(Artist.art_code == band.bnd_code)
         ).first()
-        if artist:
-            arp = db.scalars(
-                select(ArtistParticipation).where(
-                    ArtistParticipation.arp_fk_bands == band.bnd_id,
-                    ArtistParticipation.arp_fk_artists == artist.art_id,
-                )
-            ).first()
+        if candidate and not _is_band_entity_artist(
+            db, candidate, solo_band_id=band.bnd_id
+        ):
+            cand_name_cf = _display_name(
+                candidate.art_stage_name or candidate.art_name
+            ).casefold()
+            is_self_mirror = (
+                bool(band_name_cf)
+                and cand_name_cf == band_name_cf
+                and not _artist_looks_like_person(candidate)
+                and len({a.art_id for _r, a in non_mirror_parts}) > 1
+            )
+            if not is_self_mirror:
+                artist = candidate
+                arp = db.scalars(
+                    select(ArtistParticipation).where(
+                        ArtistParticipation.arp_fk_bands == band.bnd_id,
+                        ArtistParticipation.arp_fk_artists == artist.art_id,
+                    )
+                ).first()
 
     if not artist:
-        for row in db.scalars(
-            select(ArtistParticipation)
-            .where(ArtistParticipation.arp_fk_bands == band.bnd_id)
-            .order_by(ArtistParticipation.arp_id)
-        ).all():
-            if not row.arp_fk_artists:
-                continue
-            candidate = db.get(Artist, row.arp_fk_artists)
-            if not candidate or _is_band_entity_artist(
-                db, candidate, solo_band_id=band.bnd_id
-            ):
-                continue
+        for row, candidate in non_mirror_parts:
             artist = candidate
             arp = row
             break
@@ -557,8 +629,26 @@ def build_band_overview(
         media = media_visibility_flags(band.bnd_name, root, db=db, band=band)
 
     lineup = _build_lineup(db, band, root)
-    solo = _is_solo(db, band)
+    solo_typed = _is_solo(db, band)
     is_various = band_id == VARIOUS_ARTISTS_DEFAULT_ID
+    lineup_all = lineup.get("all") or []
+    lineup_founding = lineup.get("founding") or []
+    lineup_former = lineup.get("former") or []
+    lineup_touring = lineup.get("touring") or []
+    history_member_ids = {
+        e.get("id")
+        for e in (*lineup_all, *lineup_founding, *lineup_former)
+        if e.get("id") is not None
+    }
+    has_multi_member_history = (
+        len(history_member_ids) > 1
+        or len(lineup_all) > 1
+        or len(lineup_founding) > 1
+        or len(lineup_former) > 1
+    )
+    # Artist-type "Person/Solo" must not override a real multi-member band
+    # (e.g. HIM miscategorized after members all received end dates).
+    solo = bool(solo_typed) and not has_multi_member_history
     needs_lineup_import = bool(
         band.bnd_code
         and not band.bnd_code.startswith("local-")
@@ -567,11 +657,18 @@ def build_band_overview(
         and not is_various
     )
     show_lineup = (
-        not solo
-        and not is_various
-        and (bool(lineup.get("all")) or needs_lineup_import)
-    ) or (solo and bool((lineup.get("touring") or [])))
-    solo_performer = _solo_performer(db, band, root) if solo else None
+        not is_various
+        and (
+            bool(lineup_all)
+            or needs_lineup_import
+            or has_multi_member_history
+            or bool(lineup_touring)
+        )
+        and (not solo or has_multi_member_history or bool(lineup_touring))
+    )
+    solo_performer = (
+        _solo_performer(db, band, root) if (solo and not show_lineup) else None
+    )
 
     from app.entity_links import links_payload_for_band
     from app.entity_related import related_payload

@@ -79,6 +79,10 @@ import ModuleWrappedButton from "../ModuleWrappedButton";
 import AppMenu from "../AppMenu";
 import ManageCatalogModal from "../ManageCatalogModal";
 import CardOrientationPicker from "../CardOrientationPicker";
+import CollectionLayoutPicker, {
+  type CollectionLayout,
+} from "../CollectionLayoutPicker";
+import { CardOrientationMenu, CollectionLayoutMenu } from "../ViewModeMenu";
 import { IconUniverse } from "../MenuIcons";
 import ModuleHomeAudioPlayer from "../ModuleHomeAudioPlayer";
 import ModuleWrapped, {
@@ -276,6 +280,31 @@ export default function MoviesModule({
   const directFilmFromHomeRef = useRef(false);
   const [ownership, setOwnership] = useState<OwnershipIndex | null>(null);
   const physicalManageRef = useRef<PhysicalCollectionBrowseApi | null>(null);
+  const [collectionView, setCollectionView] = useState<CollectionLayout>(() => {
+    try {
+      const raw = localStorage.getItem(
+        `mystack:movies-collection-layout:${userId ?? 0}`
+      );
+      if (raw === "cover" || raw === "banner" || raw === "list") return raw;
+    } catch {
+      /* ignore */
+    }
+    return "list";
+  });
+  const setCollectionViewPersisted = useCallback(
+    (next: CollectionLayout) => {
+      setCollectionView(next);
+      try {
+        localStorage.setItem(
+          `mystack:movies-collection-layout:${userId ?? 0}`,
+          next
+        );
+      } catch {
+        /* ignore */
+      }
+    },
+    [userId]
+  );
   const mediaChrome = useMediaCollectionsChrome("movies", userId, syncTick);
 
   useEffect(() => {
@@ -1377,11 +1406,17 @@ export default function MoviesModule({
                 hasUniverses={universes.length > 0}
               />
             ) : null}
-            {tab === "catalog" && onSetOrientation ? (
+            {tab === "catalog" && !portraitMenuChrome && onSetOrientation ? (
               <CardOrientationPicker
                 value={cardOrientation}
                 onChange={onSetOrientation}
                 includeBadge
+              />
+            ) : null}
+            {tab === "collections" && !portraitMenuChrome ? (
+              <CollectionLayoutPicker
+                value={collectionView}
+                onChange={setCollectionViewPersisted}
               />
             ) : null}
             <ModuleHomeAudioPlayer
@@ -1447,13 +1482,27 @@ export default function MoviesModule({
                 physicalManageRef.current?.exportExcel()
               }
               menuChrome={
-                portraitMenuChrome ? (
+                portraitMenuChrome &&
+                (showHomeWrapped || tab === "catalog" || tab === "collections") ? (
                   <>
                     {showHomeWrapped ? (
                       <ModuleWrappedButton
                         year={wrappedYear!}
                         variant="menu"
                         onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    {tab === "collections" ? (
+                      <CollectionLayoutMenu
+                        value={collectionView}
+                        onChange={setCollectionViewPersisted}
+                      />
+                    ) : null}
+                    {tab === "catalog" && onSetOrientation ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                        includeBadge
                       />
                     ) : null}
                     {tab === "catalog" ? (
@@ -1582,6 +1631,8 @@ export default function MoviesModule({
         <PhysicalCollectionBrowse
           module="movies"
           unitNoun="film"
+          view={collectionView}
+          onViewChange={setCollectionViewPersisted}
           manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const path = item.folder_path;
@@ -1597,6 +1648,21 @@ export default function MoviesModule({
                     hit.film_title || item.title || undefined
                   );
                 } else if (hit.work_id) {
+                  openWork(hit.work_id, undefined, undefined, "catalog");
+                }
+              })
+              .catch(() => undefined);
+          }}
+          onOpenFranchise={(item) => {
+            if (item.franchise_id) {
+              openWork(item.franchise_id, undefined, undefined, "catalog");
+              return;
+            }
+            const path = item.folder_path;
+            if (!path) return;
+            void resolveMoviesPath(path)
+              .then((hit) => {
+                if (hit.work_id) {
                   openWork(hit.work_id, undefined, undefined, "catalog");
                 }
               })

@@ -10,7 +10,7 @@ export type CollectionLayout = "list" | "cover" | "banner" | "shelf";
 
 /** Shelf kept in the type for stored prefs / revive later — not shown in the picker. */
 /** Align with release cards: Cover → Banner → List. */
-const OPTIONS: {
+export const COLLECTION_LAYOUT_OPTIONS: {
   id: Exclude<CollectionLayout, "shelf">;
   label: string;
   Icon: (props: { className?: string }) => ReactElement;
@@ -42,8 +42,8 @@ export default function CollectionLayoutPicker({
     onToggleClick,
   } = useTopBarHoverPicker();
   const current =
-    OPTIONS.find((o) => o.id === value) ??
-    OPTIONS[0]!;
+    COLLECTION_LAYOUT_OPTIONS.find((o) => o.id === value) ??
+    COLLECTION_LAYOUT_OPTIONS[0]!;
   const CurrentIcon = current.Icon;
 
   return (
@@ -76,7 +76,7 @@ export default function CollectionLayoutPicker({
           inert={menuVisible ? undefined : true}
         >
           <div className="card-orientation-picker__menu-panel">
-            {OPTIONS.map(({ id, label, Icon }) => (
+            {COLLECTION_LAYOUT_OPTIONS.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"

@@ -73,6 +73,7 @@ import ModuleWrappedButton from "../ModuleWrappedButton";
 import AppMenu from "../AppMenu";
 import ManageCatalogModal from "../ManageCatalogModal";
 import CardOrientationPicker from "../CardOrientationPicker";
+import { CardOrientationMenu } from "../ViewModeMenu";
 import {
   IconMediaBooks,
   IconSeriesScope,
@@ -1266,7 +1267,7 @@ export default function BooksModule({
                 hasUniverses={universes.length > 0}
               />
             ) : null}
-            {tab === "catalog" && onSetOrientation ? (
+            {tab === "catalog" && !portraitMenuChrome && onSetOrientation ? (
               <CardOrientationPicker
                 value={cardOrientation}
                 onChange={onSetOrientation}
@@ -1336,13 +1337,20 @@ export default function BooksModule({
                 physicalManageRef.current?.exportExcel()
               }
               menuChrome={
-                portraitMenuChrome ? (
+                portraitMenuChrome && (showHomeWrapped || tab === "catalog") ? (
                   <>
                     {showHomeWrapped ? (
                       <ModuleWrappedButton
                         year={wrappedYear!}
                         variant="menu"
                         onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    {tab === "catalog" && onSetOrientation ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                        includeBadge
                       />
                     ) : null}
                     {tab === "catalog" ? (

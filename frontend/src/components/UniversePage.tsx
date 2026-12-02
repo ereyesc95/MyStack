@@ -55,9 +55,9 @@ import {
   filterByOfficial,
   hasUnofficialItems,
 } from "../unofficialFilter";
-import { IconCardBanner, IconCardCover } from "./MenuIcons";
 import PlaylistBoot from "./PlaylistBoot";
 import ReleaseCardLayoutPicker from "./ReleaseCardLayoutPicker";
+import { ReleaseCardLayoutMenu } from "./ViewModeMenu";
 import UniverseAboutEditModal from "./UniverseAboutEditModal";
 import UniverseAddMemberModal from "./UniverseAddMemberModal";
 import MediaBeatFx from "./music/MediaBeatFx";
@@ -621,21 +621,10 @@ export default function UniversePage({
                   section === "series" ||
                   section === "games" ||
                   section === "audio") ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCardLayoutPersisted(
-                        cardLayout === "cover" ? "banner" : "cover"
-                      )
-                    }
-                  >
-                    {cardLayout === "cover" ? (
-                      <IconCardCover className="menu-item-icon" />
-                    ) : (
-                      <IconCardBanner className="menu-item-icon" />
-                    )}
-                    {cardLayout === "cover" ? "Cover view" : "Banner view"}
-                  </button>
+                  <ReleaseCardLayoutMenu
+                    value={cardLayout}
+                    onChange={setCardLayoutPersisted}
+                  />
                 ) : null
               }
               onAddToUniverse={

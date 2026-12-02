@@ -70,6 +70,7 @@ import type {
 } from "../../types";
 import AppMenu from "../AppMenu";
 import CardOrientationPicker from "../CardOrientationPicker";
+import { CardOrientationMenu } from "../ViewModeMenu";
 import ManageCatalogModal from "../ManageCatalogModal";
 import OrganizeLooseRomsModal from "./OrganizeLooseRomsModal";
 import { IconMediaGames } from "../MenuIcons";
@@ -1266,11 +1267,13 @@ export default function GamesModule({
                     <IconMediaGames className="catalog-scope-toggle__icon" />
                   }
                 />
-                <CardOrientationPicker
-                  value={cardOrientation}
-                  onChange={onSetOrientation}
-                  includeBadge={catalogScope === "franchises"}
-                />
+                {!portraitMenuChrome ? (
+                  <CardOrientationPicker
+                    value={cardOrientation}
+                    onChange={onSetOrientation}
+                    includeBadge={catalogScope === "franchises"}
+                  />
+                ) : null}
               </>
             ) : null}
             <ModuleHomeAudioPlayer
@@ -1356,12 +1359,23 @@ export default function GamesModule({
                   : undefined
               }
               menuChrome={
-                portraitMenuChrome && showHomeWrapped ? (
-                  <ModuleWrappedButton
-                    year={wrappedYear!}
-                    variant="menu"
-                    onClick={() => setWrappedOpen(true)}
-                  />
+                portraitMenuChrome && (showHomeWrapped || tab === "catalog") ? (
+                  <>
+                    {showHomeWrapped ? (
+                      <ModuleWrappedButton
+                        year={wrappedYear!}
+                        variant="menu"
+                        onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    {tab === "catalog" ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                        includeBadge={catalogScope === "franchises"}
+                      />
+                    ) : null}
+                  </>
                 ) : null
               }
             />

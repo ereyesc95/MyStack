@@ -75,6 +75,7 @@ import AddToUniverseModal from "../AddToUniverseModal";
 import AppMenu from "../AppMenu";
 import ManageCatalogModal from "../ManageCatalogModal";
 import CardOrientationPicker from "../CardOrientationPicker";
+import { CardOrientationMenu } from "../ViewModeMenu";
 import { IconMediaSeries, IconSeriesScope, IconUniverse } from "../MenuIcons";
 import ModuleHomeAudioPlayer from "../ModuleHomeAudioPlayer";
 import ModuleWrapped, {
@@ -1362,7 +1363,7 @@ export default function SeriesModule({
                 hasUniverses={universes.length > 0}
               />
             ) : null}
-            {tab === "catalog" && onSetOrientation ? (
+            {tab === "catalog" && !portraitMenuChrome && onSetOrientation ? (
               <CardOrientationPicker
                 value={cardOrientation}
                 onChange={onSetOrientation}
@@ -1437,15 +1438,20 @@ export default function SeriesModule({
               }
               menuChrome={
                 portraitMenuChrome &&
-                (showHomeWrapped ||
-                  showModuleChrome ||
-                  tab === "catalog") ? (
+                (showHomeWrapped || tab === "catalog") ? (
                   <>
                     {showHomeWrapped ? (
                       <ModuleWrappedButton
                         year={wrappedYear!}
                         variant="menu"
                         onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    {tab === "catalog" && onSetOrientation ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                        includeBadge
                       />
                     ) : null}
                     {tab === "catalog" ? (

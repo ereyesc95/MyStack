@@ -25,12 +25,17 @@ import {
   subscribeGlobalMusic,
   type GlobalMusicTrack,
 } from "../../globalMusicPlayer";
+import BillboardText from "../BillboardText";
 import { IconLyrics, IconVisualizer } from "../MenuIcons";
 import { isVideoMediaUrl } from "../../isVideoMediaUrl";
 import { preloadImages } from "../../preloadMedia";
+import { stripDatedFolderTitle } from "../../routeSlug";
 import { useBeatPulse } from "../../useBeatPulse";
 import { useDeviceLayout, isMobilePortraitLayout } from "../../usePhoneLayout";
-import { trackMainTitle } from "./release/releaseTrackPanelMeta";
+import {
+  DEFAULT_DISC_URL,
+  trackMainTitle,
+} from "./release/releaseTrackPanelMeta";
 import type { ReleasePlaybackArt } from "../../types";
 import { createPortal } from "react-dom";
 
@@ -82,6 +87,19 @@ function isStillImageUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   if (isVideoMediaUrl(url)) return false;
   return true;
+}
+
+/** Soften folder shout-case without mangling short acronyms (HIM, LP, …). */
+function unshoutAlbumTitle(raw: string): string {
+  const s = (raw || "").trim();
+  if (!s) return s;
+  const letters = s.replace(/[^A-Za-z]/g, "");
+  if (letters.length < 4 || letters !== letters.toUpperCase()) return s;
+  return s.replace(/[A-Za-z]+/g, (chunk) =>
+    chunk.length <= 3
+      ? chunk
+      : chunk.charAt(0) + chunk.slice(1).toLowerCase()
+  );
 }
 
 function galleryExactStem(
@@ -230,6 +248,8 @@ export default function VisualizerOverlay() {
   const [syncedLyrics, setSyncedLyrics] = useState<string | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [plainLyricsOpen, setPlainLyricsOpen] = useState(false);
+  /** Portrait: synced 3-line lyrics sit over transport when toggled on. */
+  const [syncedLyricsOpen, setSyncedLyricsOpen] = useState(true);
   const plainScrollByTrack = useRef<Map<string, number>>(new Map());
   const plainScrollRef = useRef<HTMLDivElement>(null);
 
@@ -327,6 +347,7 @@ export default function VisualizerOverlay() {
     setLyrics(null);
     setSyncedLyrics(null);
     setPlainLyricsOpen(false);
+    setSyncedLyricsOpen(true);
 
     const load = async () => {
       if (cur.artistId != null && cur.releaseId) {
@@ -337,10 +358,32 @@ export default function VisualizerOverlay() {
             cur.path
           );
           if (cancelled) return;
-          setArt(res.playback || null);
+          const playback = res.playback || null;
+          const viz = res.visualizer || null;
+          setArt(
+            playback
+              ? {
+                  ...playback,
+                  artist_icon_url:
+                    viz?.era_icon_url || playback.artist_icon_url || null,
+                  artist_logo_url:
+                    viz?.era_logo_url || playback.artist_logo_url || null,
+                  artist_name:
+                    viz?.subject_artist ||
+                    playback.artist_name ||
+                    cur.artist ||
+                    null,
+                }
+              : {
+                  cover_url: cur.coverUrl ?? null,
+                  artist_icon_url: viz?.era_icon_url || null,
+                  artist_logo_url: viz?.era_logo_url || null,
+                  artist_name: viz?.subject_artist || cur.artist || null,
+                }
+          );
           setGallery(res.artwork || []);
-          setVizExtras(res.visualizer || null);
-          preloadVisualizerStills(res.playback || null, res.visualizer, portrait);
+          setVizExtras(viz);
+          preloadVisualizerStills(playback, viz, portrait);
         } catch {
           if (!cancelled) {
             setArt({
@@ -611,15 +654,29 @@ export default function VisualizerOverlay() {
       ? Math.min(100, Math.max(0, (snap.progress / snap.duration) * 100))
       : 0;
 
+  const galleryAnim = galleryExactStem(gallery, "Cover - Animation");
   const coverSrc =
-    art?.cover_animation_url && isVideoMediaUrl(art.cover_animation_url)
+    (art?.cover_animation_url &&
+    (isStillImageUrl(art.cover_animation_url) ||
+      isVideoMediaUrl(art.cover_animation_url))
       ? art.cover_animation_url
-      : art?.cover_url || cur?.coverUrl || null;
-  const coverIsVideo = Boolean(
-    coverSrc && isVideoMediaUrl(coverSrc)
-  );
-  const discSrc = art?.disc_url || null;
-  const spinDisc = art?.group_kind !== "side" && Boolean(discSrc) && snap.playing;
+      : null) ||
+    galleryAnim ||
+    art?.cover_url ||
+    cur?.coverUrl ||
+    null;
+  const coverIsVideo = Boolean(coverSrc && isVideoMediaUrl(coverSrc));
+  const discSrc =
+    art?.disc_url ||
+    galleryExactStem(gallery, "Disc") ||
+    DEFAULT_DISC_URL;
+  const spinDisc =
+    art?.group_kind !== "side" && Boolean(discSrc) && snap.playing;
+  const albumLogoSrc =
+    art?.logo_url || galleryExactStem(gallery, "Logo") || null;
+  const albumTitleDisplay = cur?.releaseTitle
+    ? unshoutAlbumTitle(stripDatedFolderTitle(cur.releaseTitle))
+    : "";
 
   const onBgPointerDown = (e: ReactPointerEvent) => {
     if (e.pointerType === "touch" || e.pointerType === "pen") {
@@ -666,10 +723,26 @@ export default function VisualizerOverlay() {
   if (!overlayMounted || !cur) return null;
 
   const hasPlain = Boolean(lyrics && !syncedLyrics);
-  const showSynced = Boolean(syncedWindow);
+  const hasSynced = Boolean(syncedWindow);
+  const showSynced =
+    hasSynced && (!portrait || syncedLyricsOpen);
+  const canToggleLyrics = hasPlain || hasSynced;
+  const lyricsToggleActive = hasSynced
+    ? syncedLyricsOpen
+    : plainLyricsOpen;
   const displayTitle = portrait
     ? cur.title
     : trackMainTitle(cur.title) || cur.title;
+
+  const toggleLyrics = () => {
+    if (hasSynced) {
+      setSyncedLyricsOpen((v) => !v);
+      setPlainLyricsOpen(false);
+    } else if (hasPlain) {
+      setPlainLyricsOpen((v) => !v);
+    }
+    bumpChrome();
+  };
 
   return createPortal(
       <div
@@ -742,7 +815,7 @@ export default function VisualizerOverlay() {
 
         <div className="music-visualizer__beat" aria-hidden />
 
-        {showSynced ? (
+        {showSynced && !portrait ? (
           <div className="music-visualizer__synced" aria-live="polite">
             {syncedWindow!.prev ? (
               <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
@@ -789,19 +862,18 @@ export default function VisualizerOverlay() {
           </div>
         ) : null}
 
-        {hasPlain ? (
+        {!portrait && canToggleLyrics && hasPlain ? (
           <button
             type="button"
             className={`music-visualizer__lyrics-toggle${
-              plainLyricsOpen ? " is-active" : ""
+              lyricsToggleActive ? " is-active" : ""
             }`}
-            aria-label={plainLyricsOpen ? "Hide lyrics" : "Show lyrics"}
-            aria-pressed={plainLyricsOpen}
-            title={plainLyricsOpen ? "Hide lyrics" : "Show lyrics"}
+            aria-label={lyricsToggleActive ? "Hide lyrics" : "Show lyrics"}
+            aria-pressed={lyricsToggleActive}
+            title={lyricsToggleActive ? "Hide lyrics" : "Show lyrics"}
             onClick={(e) => {
               e.stopPropagation();
-              setPlainLyricsOpen((v) => !v);
-              bumpChrome();
+              toggleLyrics();
             }}
           >
             <IconLyrics />
@@ -895,18 +967,23 @@ export default function VisualizerOverlay() {
                     );
                   })()}
                 </div>
-                {art?.logo_url || cur.releaseTitle ? (
+                {albumLogoSrc || albumTitleDisplay ? (
                   <div className="music-visualizer__album">
-                    {art?.logo_url ? (
+                    {albumLogoSrc ? (
                       <img
                         className="music-visualizer__album-logo"
-                        src={art.logo_url}
-                        alt={cur.releaseTitle || "Album"}
+                        src={albumLogoSrc}
+                        alt={albumTitleDisplay || "Album"}
                         draggable={false}
+                      />
+                    ) : portrait ? (
+                      <BillboardText
+                        short={albumTitleDisplay}
+                        className="music-visualizer__album-title"
                       />
                     ) : (
                       <span className="music-visualizer__album-title">
-                        {cur.releaseTitle}
+                        {albumTitleDisplay}
                       </span>
                     )}
                   </div>
@@ -914,34 +991,86 @@ export default function VisualizerOverlay() {
               </div>
             </div>
 
-            <div className="music-visualizer__transport">
-              <button
-                type="button"
-                className="music-visualizer__skip music-visualizer__skip--prev"
-                aria-label="Previous track"
-                onClick={() => globalMusicPrev()}
-              />
-              <button
-                type="button"
-                className="music-visualizer__play"
-                aria-label={snap.playing ? "Pause" : "Play"}
-                onClick={() => globalMusicToggle()}
-              >
-                {snap.playing ? (
-                  <span className="music-visualizer__pause" />
-                ) : (
-                  <span className="music-visualizer__triangle" />
-                )}
-              </button>
-              <button
-                type="button"
-                className="music-visualizer__skip music-visualizer__skip--next"
-                aria-label="Next track"
-                onClick={() => globalMusicNext()}
-              />
+            <div className="music-visualizer__transport-row">
+              {portrait && showSynced ? (
+                <div
+                  className="music-visualizer__synced music-visualizer__synced--over-transport"
+                  aria-live="polite"
+                >
+                  {syncedWindow!.prev ? (
+                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+                      {syncedWindow!.prev}
+                    </p>
+                  ) : (
+                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+                  )}
+                  <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
+                    {syncedWindow!.active}
+                  </p>
+                  {syncedWindow!.next ? (
+                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+                      {syncedWindow!.next}
+                    </p>
+                  ) : (
+                    <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+                  )}
+                </div>
+              ) : null}
+              <div className="music-visualizer__transport">
+                <button
+                  type="button"
+                  className="music-visualizer__skip music-visualizer__skip--prev"
+                  aria-label="Previous track"
+                  onClick={() => globalMusicPrev()}
+                />
+                <button
+                  type="button"
+                  className="music-visualizer__play"
+                  aria-label={snap.playing ? "Pause" : "Play"}
+                  onClick={() => globalMusicToggle()}
+                >
+                  {snap.playing ? (
+                    <span className="music-visualizer__pause" />
+                  ) : (
+                    <span className="music-visualizer__triangle" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="music-visualizer__skip music-visualizer__skip--next"
+                  aria-label="Next track"
+                  onClick={() => globalMusicNext()}
+                />
+              </div>
+              {portrait && canToggleLyrics ? (
+                <button
+                  type="button"
+                  className={`music-visualizer__lyrics-toggle music-visualizer__lyrics-toggle--inline${
+                    lyricsToggleActive ? " is-active" : ""
+                  }`}
+                  aria-label={
+                    lyricsToggleActive ? "Hide lyrics" : "Show lyrics"
+                  }
+                  aria-pressed={lyricsToggleActive}
+                  title={lyricsToggleActive ? "Hide lyrics" : "Show lyrics"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleLyrics();
+                  }}
+                >
+                  <IconLyrics />
+                </button>
+              ) : (
+                <span
+                  className="music-visualizer__transport-end-spacer"
+                  aria-hidden
+                />
+              )}
             </div>
 
-            <div className="music-visualizer__chrome-spacer" aria-hidden />
+            {!portrait ? (
+              <div className="music-visualizer__chrome-spacer" aria-hidden />
+            ) : null}
           </div>
 
           <div

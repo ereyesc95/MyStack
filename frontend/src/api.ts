@@ -2957,7 +2957,13 @@ export type PhysicalOwnershipItem = LeafOwnershipItem & {
   title?: string | null;
   year?: string | null;
   franchise?: string | null;
+  franchise_id?: string | null;
   subtitle?: string | null;
+  cover_url?: string | null;
+  banner_url?: string | null;
+  logo_url?: string | null;
+  genres?: string[];
+  autographs?: string[];
 };
 
 export async function fetchLeafOwnership(

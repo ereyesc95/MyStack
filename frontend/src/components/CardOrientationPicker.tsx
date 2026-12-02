@@ -31,7 +31,7 @@ const FALLBACK_ORDER: CardOrientation[] = CARD_ORIENTATION_OPTIONS.map(
   (o) => o.id
 );
 
-function resolveAllowed(
+export function resolveCardOrientationAllowed(
   includeBadge: boolean,
   allowed?: readonly CardOrientation[]
 ): CardOrientation[] {
@@ -42,6 +42,17 @@ function resolveAllowed(
     return canonical.filter((id) => want.has(id));
   }
   return canonical.filter((id) => includeBadge || id !== "badge");
+}
+
+export function getCardOrientationOptions(
+  includeBadge = false,
+  allowed?: readonly CardOrientation[]
+) {
+  const allowedIds = resolveCardOrientationAllowed(includeBadge, allowed);
+  return {
+    allowedIds,
+    options: CARD_ORIENTATION_OPTIONS.filter((o) => allowedIds.includes(o.id)),
+  };
 }
 
 /** Map a stored orientation onto the nearest option this surface supports. */
@@ -89,9 +100,9 @@ export default function CardOrientationPicker({
     onMouseLeave,
     onToggleClick,
   } = useTopBarHoverPicker();
-  const allowedIds = resolveAllowed(includeBadge, allowed);
-  const options = CARD_ORIENTATION_OPTIONS.filter((o) =>
-    allowedIds.includes(o.id)
+  const { allowedIds, options } = getCardOrientationOptions(
+    includeBadge,
+    allowed
   );
   const safeValue = coerceCardOrientation(value, allowedIds);
   const current = options.find((o) => o.id === safeValue) ?? options[0];

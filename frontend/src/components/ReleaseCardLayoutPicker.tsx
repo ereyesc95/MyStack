@@ -3,7 +3,7 @@ import type { ReleaseCardLayout } from "../types";
 import { useTopBarHoverPicker } from "../useTopBarHoverPicker";
 import { IconCardBanner, IconCardCover, IconList } from "./MenuIcons";
 
-const OPTIONS: {
+export const RELEASE_CARD_LAYOUT_OPTIONS: {
   id: ReleaseCardLayout;
   label: string;
   Icon: (props: { className?: string }) => ReactElement;
@@ -13,17 +13,30 @@ const OPTIONS: {
   { id: "list", label: "List", Icon: IconList },
 ];
 
-function resolveAllowed(
+export function resolveReleaseCardLayoutAllowed(
   includeList: boolean,
   allowed?: readonly ReleaseCardLayout[]
 ): ReleaseCardLayout[] {
-  const canonical = OPTIONS.map((o) => o.id);
+  const canonical = RELEASE_CARD_LAYOUT_OPTIONS.map((o) => o.id);
   if (allowed && allowed.length > 0) {
     const want = new Set(allowed);
     // Keep Cover → Banner → List order — ignore caller array order.
     return canonical.filter((id) => want.has(id));
   }
   return canonical.filter((id) => includeList || id !== "list");
+}
+
+export function getReleaseCardLayoutOptions(
+  includeList = false,
+  allowed?: readonly ReleaseCardLayout[]
+) {
+  const allowedIds = resolveReleaseCardLayoutAllowed(includeList, allowed);
+  return {
+    allowedIds,
+    options: RELEASE_CARD_LAYOUT_OPTIONS.filter((o) =>
+      allowedIds.includes(o.id)
+    ),
+  };
 }
 
 /** Map a stored release layout onto what this surface supports. */
@@ -65,8 +78,10 @@ export default function ReleaseCardLayoutPicker({
     onMouseLeave,
     onToggleClick,
   } = useTopBarHoverPicker();
-  const allowedIds = resolveAllowed(includeList, allowed);
-  const options = OPTIONS.filter((o) => allowedIds.includes(o.id));
+  const { allowedIds, options } = getReleaseCardLayoutOptions(
+    includeList,
+    allowed
+  );
   const safeValue = coerceReleaseCardLayout(value, allowedIds);
   const current = options.find((o) => o.id === safeValue) ?? options[0];
   const CurrentIcon = current.Icon;

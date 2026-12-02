@@ -71,11 +71,13 @@ import {
 } from "../../usePlaybackCoverBg";
 import { useModuleHomeAdaptiveTheme } from "../../useModuleHomeAdaptiveTheme";
 import { usePortraitMenuChrome } from "../../usePhoneLayout";
+import { useCoarsePointer } from "../DashHoverTitle";
 import ModuleWrappedButton from "../ModuleWrappedButton";
 import type { MediaOption } from "../ModuleTopBar";
 import ModuleTopBar from "../ModuleTopBar";
 import AppMenu from "../AppMenu";
 import CardOrientationPicker from "../CardOrientationPicker";
+import { CardOrientationMenu } from "../ViewModeMenu";
 import FilterBarDropdown from "../FilterBarDropdown";
 import ModalPortal from "../ModalPortal";
 import ConfirmDialog from "../ConfirmDialog";
@@ -447,8 +449,26 @@ export default function HobbiesModule({
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const wrappedYear = wrappedSeasonYear();
   const portraitMenuChrome = usePortraitMenuChrome();
+  const coarsePointer = useCoarsePointer();
+  const [revealedHubKey, setRevealedHubKey] = useState<string | null>(null);
   const showHomeWrapped =
     wrappedYear != null && activeId == null && activeHubTab === "home";
+
+  useEffect(() => {
+    setRevealedHubKey(null);
+  }, [activeId, activeHubTab, cardOrientation, coarsePointer]);
+
+  useEffect(() => {
+    if (!coarsePointer || revealedHubKey == null) return;
+    function dismiss(e: PointerEvent) {
+      const target = e.target as Element | null;
+      if (!target?.closest("[data-hobby-hub-card]")) {
+        setRevealedHubKey(null);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [coarsePointer, revealedHubKey]);
   const [collectionMenu, setCollectionMenu] =
     useState<HobbyCollectionMenu | null>(null);
   const [editorOpen, setEditorOpen] = useState<
@@ -769,6 +789,7 @@ export default function HobbiesModule({
             {busy ? <span className="status-bar module-top-bar__status">{busy}</span> : null}
             {activeId == null &&
             activeHubTab === "home" &&
+            !portraitMenuChrome &&
             onSetOrientation ? (
               <CardOrientationPicker
                 value={cardOrientation}
@@ -829,12 +850,28 @@ export default function HobbiesModule({
               onSync={onSync ?? (() => {})}
               onChooseSource={onChooseSource}
               menuChrome={
-                portraitMenuChrome && showHomeWrapped ? (
-                  <ModuleWrappedButton
-                    year={wrappedYear!}
-                    variant="menu"
-                    onClick={() => setWrappedOpen(true)}
-                  />
+                portraitMenuChrome &&
+                (showHomeWrapped ||
+                  (activeId == null &&
+                    activeHubTab === "home" &&
+                    Boolean(onSetOrientation))) ? (
+                  <>
+                    {showHomeWrapped ? (
+                      <ModuleWrappedButton
+                        year={wrappedYear!}
+                        variant="menu"
+                        onClick={() => setWrappedOpen(true)}
+                      />
+                    ) : null}
+                    {activeId == null &&
+                    activeHubTab === "home" &&
+                    onSetOrientation ? (
+                      <CardOrientationMenu
+                        value={cardOrientation}
+                        onChange={onSetOrientation}
+                      />
+                    ) : null}
+                  </>
                 ) : null
               }
               onNewHobbyCollection={
@@ -905,6 +942,7 @@ export default function HobbiesModule({
                   return (
                     <HobbyHubCard
                       key={tile.key}
+                      cardKey={tile.key}
                       label={tile.label}
                       status={status}
                       orientation={cardOrientation}
@@ -914,7 +952,13 @@ export default function HobbiesModule({
                         logo_url: col.logo_url,
                       })}
                       complete={Boolean(col.is_complete)}
-                      onOpen={() => openCollection(col.id)}
+                      coarsePointer={coarsePointer}
+                      revealed={coarsePointer && revealedHubKey === tile.key}
+                      onReveal={() => setRevealedHubKey(tile.key)}
+                      onOpen={() => {
+                        setRevealedHubKey(null);
+                        openCollection(col.id);
+                      }}
                       onEdit={() =>
                         setIdentityTarget({
                           kind: "collection",
@@ -939,6 +983,7 @@ export default function HobbiesModule({
                 return (
                   <HobbyHubCard
                     key={tile.key}
+                    cardKey={tile.key}
                     label={tile.label}
                     status={status}
                     orientation={cardOrientation}
@@ -954,7 +999,13 @@ export default function HobbiesModule({
                     })}
                     complete={Boolean(col?.is_complete)}
                     disabled={busyTile || openingPreset != null}
-                    onOpen={() => void openPreset(p.id)}
+                    coarsePointer={coarsePointer}
+                    revealed={coarsePointer && revealedHubKey === tile.key}
+                    onReveal={() => setRevealedHubKey(tile.key)}
+                    onOpen={() => {
+                      setRevealedHubKey(null);
+                      void openPreset(p.id);
+                    }}
                     onEdit={() =>
                       setIdentityTarget({
                         kind: "preset",
@@ -1139,6 +1190,7 @@ function applyComputedFieldDeps(
 }
 
 function HobbyHubCard({
+  cardKey,
   label,
   status,
   orientation,
@@ -1146,9 +1198,13 @@ function HobbyHubCard({
   brand,
   complete = false,
   disabled = false,
+  coarsePointer = false,
+  revealed = false,
+  onReveal,
   onOpen,
   onEdit,
 }: {
+  cardKey: string;
   label: string;
   status: string;
   orientation: CardOrientation;
@@ -1156,6 +1212,9 @@ function HobbyHubCard({
   brand: { mark: string | null; logo: string | null };
   complete?: boolean;
   disabled?: boolean;
+  coarsePointer?: boolean;
+  revealed?: boolean;
+  onReveal?: () => void;
   onOpen: () => void;
   onEdit: () => void;
 }) {
@@ -1163,16 +1222,28 @@ function HobbyHubCard({
   const isList = orientation === "list";
   const isIcons = orientation === "icons";
   const showName = !brand.mark && !brand.logo;
+  const handleCardClick = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (coarsePointer && !revealed) {
+      e.preventDefault();
+      e.stopPropagation();
+      onReveal?.();
+      return;
+    }
+    onOpen();
+  };
   return (
     <div
-      className={`hobbies-hub__card-wrap hobbies-hub__card-wrap--${orientation}`}
+      data-hobby-hub-card={cardKey}
+      className={`hobbies-hub__card-wrap hobbies-hub__card-wrap--${orientation}${
+        revealed ? " is-revealed" : ""
+      }`}
     >
       <button
         type="button"
         className={`hobbies-hub__card hobbies-hub__card--${orientation}`}
         title={label}
         disabled={disabled}
-        onClick={onOpen}
+        onClick={handleCardClick}
         aria-label={`${label}, ${status}`}
       >
         {!isIcons ? (
