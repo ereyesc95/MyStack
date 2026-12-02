@@ -182,9 +182,7 @@ def count_backend_items(
         from app.leaf_ownership import list_module
 
         data = list_module(db, user_id=user_id, module=mod)
-        return int((data.get("counts") or {}).get("owned") or 0) + int(
-            (data.get("counts") or {}).get("signed") or 0
-        )
+        return len(data.get("items") or [])
     return 0
 
 
@@ -431,16 +429,18 @@ def ensure_module_physical_collection(
 def subject_from_ownership_folder(
     module: str, folder_path: str
 ) -> dict[str, str | None]:
-    """Parse franchise/subject + leaf title/year from an ownership folder path."""
+    """Parse franchise/subject + leaf title/year/platform from an ownership folder path."""
     from app.franchise_index import parse_dated_folder_name
     from app.leaf_ownership import normalize_folder_path
 
     mod = (module or "").casefold()
     parts = [p for p in normalize_folder_path(folder_path).split("/") if p]
     franchise = ""
+    platform: str | None = None
     leaf_name = parts[-1] if parts else "Unknown"
     if mod == "games" and len(parts) >= 4:
         # Games/{Platform}/{Letter}/{Franchise}/[{date}. {Game}]
+        platform = parts[1]
         franchise = parts[3]
         if len(parts) >= 5:
             leaf_name = parts[4]
@@ -458,45 +458,281 @@ def subject_from_ownership_folder(
         "title": title or leaf_name,
         "year": year,
         "date_iso": date_iso,
+        "platform": platform,
         "leaf_folder": leaf_name,
     }
 
 
-_AUTOGRAPH_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif"})
+_PHYSICAL_IMAGE_EXTS = frozenset(
+    {".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp"}
+)
+_PHYSICAL_VIDEO_EXTS = frozenset({".mp4", ".webm", ".mov", ".m4v"})
 
 
-def _scan_leaf_autographs(leaf_dir: Path | None) -> list[str]:
+def _physical_stem_base(path: Path) -> tuple[str, str | None]:
+    import re
+
+    stem = path.stem.strip()
+    m = re.match(r"^(?P<base>.+?)\s*\[(?P<source>[^\]]+)\]\s*$", stem)
+    if m:
+        return m.group("base").strip(), m.group("source").strip() or None
+    return stem, None
+
+
+def _physical_short_label(canonical: str) -> str:
+    for prefix in (
+        "Cover - ",
+        "Photo - ",
+        "Photocard - ",
+        "Autograph - ",
+        "Logo - ",
+    ):
+        if canonical.casefold().startswith(prefix.casefold()):
+            return canonical[len(prefix) :].strip() or canonical
+    return canonical
+
+
+def _physical_media_url(path: Path, media_root: Path | None) -> str | None:
+    if not media_root:
+        return None
+    from app.gallery import _media_url
+
+    url = _media_url(path, media_root)
+    if not url:
+        return None
+    try:
+        return f"{url}&v={int(path.stat().st_mtime)}"
+    except OSError:
+        return url
+
+
+def _classify_physical_art(
+    base: str, *, bucket_hint: str, is_video: bool = False
+) -> tuple[str, str]:
+    """Return (group_name, canonical_label) for a local leaf artwork file."""
+    low = base.casefold()
+    if low.startswith("autograph - ") or low.startswith("autograph-"):
+        label = base.split("-", 1)[1].strip() if "-" in base else base
+        return "Autographs", f"Autograph - {label}" if label else "Autograph"
+    if bucket_hint == "autographs":
+        return "Autographs", f"Autograph - {base}" if not low.startswith("autograph") else base
+    if low.startswith("cover - "):
+        return "Cover", base
+    if low in {
+        "cover",
+        "front",
+        "back",
+        "portrait",
+        "landscape",
+        "banner",
+        "poster",
+        "spine",
+    } or low.startswith(("portrait ", "landscape ", "banner ", "poster ")):
+        return "Cover", base
+    if low.startswith(("animation", "canvas", "visualizer")):
+        return "Cover", base
+    if low.startswith("photocard"):
+        return "Photocards", base
+    if low.startswith("photo - ") or low.startswith("photo-"):
+        return "Photo", base
+    if (
+        low in {"logo", "collapsed logo", "icon", "badge"}
+        or low.startswith(("logo ", "logo-", "icon ", "icon-", "badge ", "badge-"))
+        or "badge" in low
+    ):
+        return "Branding", base
+    if bucket_hint == "covers":
+        return "Cover", base
+    if bucket_hint == "branding":
+        return "Branding", base
+    if bucket_hint == "extras":
+        return "Extras", base
+    if bucket_hint == "gallery":
+        return "Gallery", base
+    if is_video:
+        return "Cover", base
+    return "Other", base
+
+
+def scan_physical_leaf_artwork(
+    leaf_dir: Path | None, media_root: Path | None
+) -> dict[str, Any]:
+    """Scan local non-exclusive images for a Movies/Series/Books/Games leaf.
+
+    Mirrors Music Records' grouped artwork checklist + Autograph - * extraction,
+    covering ``[Artwork]``, ``Gallery/{Covers,Branding,Autographs,Extras,…}``,
+    and leaf-root images. Excludes ``Gallery/Exclusive`` (NSFW-gated).
+    """
+    from app.exclusive_gallery import EXCLUSIVE_NAME
+
+    groups: dict[str, list[dict[str, Any]]] = {
+        "Cover": [],
+        "Branding": [],
+        "Autographs": [],
+        "Photo": [],
+        "Photocards": [],
+        "Extras": [],
+        "Gallery": [],
+        "Other": [],
+    }
+    autographs: list[str] = []
+    autograph_images: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    seen_autographs: set[str] = set()
+
     if not leaf_dir or not leaf_dir.is_dir():
-        return []
-    dirs = [
-        leaf_dir,
-        leaf_dir / "[Artwork]",
-        leaf_dir / "Gallery",
-        leaf_dir / "[Artwork]" / "Gallery",
-        leaf_dir / "Gallery" / "Autographs",
-    ]
-    labels: list[str] = []
-    seen: set[str] = set()
-    for folder in dirs:
+        return {
+            "groups": {},
+            "autographs": [],
+            "autograph_images": [],
+            "total_images": 0,
+        }
+
+    def add_file(path: Path, *, bucket_hint: str, subsection: str | None = None) -> None:
+        if not path.is_file() or path.name.startswith("."):
+            return
+        ext = path.suffix.lower()
+        is_image = ext in _PHYSICAL_IMAGE_EXTS
+        is_video = ext in _PHYSICAL_VIDEO_EXTS
+        if not is_image and not is_video:
+            return
+        if "_small" in path.name.casefold():
+            return
+        try:
+            key = str(path.resolve()).casefold()
+        except OSError:
+            key = str(path).casefold()
+        if key in seen_paths:
+            return
+        base, source = _physical_stem_base(path)
+        # Only include videos when they are animated cover art (not feature films/episodes).
+        if is_video and not base.casefold().startswith(
+            ("cover - animation", "cover - canvas", "cover - visualizer", "animation", "canvas", "visualizer")
+        ):
+            return
+        seen_paths.add(key)
+
+        group, canonical = _classify_physical_art(
+            base, bucket_hint=bucket_hint, is_video=is_video
+        )
+        short = _physical_short_label(canonical)
+        if subsection and group in {"Extras", "Gallery"}:
+            display_label = f"{subsection} / {short}"
+        else:
+            display_label = short
+        url = _physical_media_url(path, media_root)
+        rel_path: str | None = None
+        if media_root:
+            try:
+                rel_path = path.resolve().relative_to(media_root.resolve()).as_posix()
+            except (OSError, ValueError):
+                try:
+                    rel_path = path.relative_to(media_root).as_posix()
+                except ValueError:
+                    rel_path = None
+        entry: dict[str, Any] = {
+            "label": display_label,
+            "canonical": canonical,
+            "source": source,
+            "url": url,
+            "folder_path": rel_path,
+            "subsection": subsection,
+        }
+        groups.setdefault(group, []).append(entry)
+        if group == "Autographs":
+            auto_label = short.strip()
+            if auto_label and auto_label.casefold() not in seen_autographs:
+                seen_autographs.add(auto_label.casefold())
+                autographs.append(auto_label)
+                autograph_images.append(
+                    {
+                        "label": auto_label,
+                        "canonical": canonical,
+                        "source": source,
+                        "url": url,
+                        "folder_path": rel_path,
+                    }
+                )
+
+    def walk_dir(folder: Path, *, bucket_hint: str, prefix: str = "") -> None:
         if not folder.is_dir():
-            continue
+            return
         try:
             entries = sorted(folder.iterdir(), key=lambda p: p.name.casefold())
         except OSError:
-            continue
+            return
         for child in entries:
-            if not child.is_file():
+            if child.name.startswith("."):
                 continue
-            if child.suffix.lower() not in _AUTOGRAPH_IMAGE_EXTS:
-                continue
-            stem = child.stem.strip()
-            if not stem.casefold().startswith("autograph - "):
-                continue
-            label = stem[len("autograph - ") :].strip()
-            if label and label.casefold() not in seen:
-                seen.add(label.casefold())
-                labels.append(label)
-    return labels
+            if child.is_dir():
+                low = child.name.casefold()
+                if low == EXCLUSIVE_NAME:
+                    continue
+                next_hint = bucket_hint
+                next_prefix = prefix
+                if bucket_hint in {"gallery", "artwork"} and not prefix:
+                    if low == "covers":
+                        next_hint = "covers"
+                    elif low in {"branding", "renders", "logos"}:
+                        next_hint = "branding"
+                    elif low in {"autographs", "autograph"}:
+                        next_hint = "autographs"
+                    elif low == "extras":
+                        next_hint = "extras"
+                    elif low == "gallery":
+                        next_hint = "gallery"
+                    else:
+                        next_prefix = child.name
+                else:
+                    next_prefix = f"{prefix}/{child.name}" if prefix else child.name
+                walk_dir(child, bucket_hint=next_hint, prefix=next_prefix)
+            else:
+                add_file(child, bucket_hint=bucket_hint, subsection=prefix or None)
+
+    # 1. [Artwork] / Artwork
+    for name in ("[Artwork]", "Artwork"):
+        cand = leaf_dir / name
+        if cand.is_dir():
+            walk_dir(cand, bucket_hint="artwork")
+
+    # 2. Gallery/ (Covers, Branding, Autographs, Extras, loose images; skips Exclusive)
+    for name in ("Gallery", "gallery"):
+        cand = leaf_dir / name
+        if cand.is_dir():
+            walk_dir(cand, bucket_hint="gallery")
+
+    # 3. Direct image files at leaf root (e.g. Autograph - *, Cover.*)
+    try:
+        root_entries = sorted(leaf_dir.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        root_entries = []
+    for child in root_entries:
+        if child.is_file():
+            add_file(child, bucket_hint="root")
+
+    # Deduplicate labels within each group and drop empty groups.
+    non_empty: dict[str, list[dict[str, Any]]] = {}
+    total = 0
+    for gname, items in groups.items():
+        if not items:
+            continue
+        items.sort(key=lambda e: (e.get("label") or "").casefold())
+        non_empty[gname] = items
+        total += len(items)
+
+    return {
+        "groups": non_empty,
+        "autographs": autographs,
+        "autograph_images": autograph_images,
+        "total_images": total,
+    }
+
+
+def _scan_leaf_autographs(
+    leaf_dir: Path | None, media_root: Path | None = None
+) -> tuple[list[str], list[dict[str, Any]]]:
+    scan = scan_physical_leaf_artwork(leaf_dir, media_root)
+    return scan["autographs"], scan["autograph_images"]
 
 
 def _extract_genre_names(raw: Any) -> list[str]:
@@ -557,6 +793,138 @@ def _movie_leaf_genres(
     return genres
 
 
+def _series_leaf_genres(
+    db: Session,
+    franchise: str,
+    leaf_id: str | None,
+    title: str | None,
+) -> list[str]:
+    try:
+        from app.series_refresh import find_series_row
+
+        row = find_series_row(db, franchise)
+        if not row:
+            return []
+        try:
+            images = json.loads(row.ser_images_json or "{}")
+        except (TypeError, json.JSONDecodeError):
+            images = {}
+        subs = images.get("subseries") if isinstance(images, dict) else None
+        if isinstance(subs, dict):
+            entry = subs.get(leaf_id) if leaf_id else None
+            if entry is None:
+                want_id = (leaf_id or "").strip().casefold()
+                want_title = (title or "").strip().casefold()
+                for k, v in subs.items():
+                    kl = str(k).strip().casefold()
+                    if (want_id and kl == want_id) or (want_title and kl == want_title):
+                        entry = v
+                        break
+            if isinstance(entry, dict):
+                g = _extract_genre_names(entry.get("genres"))
+                if g:
+                    return g
+        try:
+            raw = json.loads(row.ser_genres_json or "[]")
+        except (TypeError, json.JSONDecodeError):
+            raw = []
+        return _extract_genre_names(raw)
+    except Exception:
+        return []
+
+
+def _book_leaf_genres(
+    db: Session,
+    franchise_slug: str,
+    leaf_id: str | None,
+    folder_path: str,
+    leaf_dir: Path | None,
+) -> list[str]:
+    try:
+        from app.books_index import _book_id
+        from app.books_store import find_book_leaf, find_book_work
+
+        bid = (leaf_id or "").strip() or (_book_id(folder_path) if folder_path else "")
+        if bid:
+            leaf = find_book_leaf(db, bid)
+            if leaf and leaf.blk_metadata_json:
+                parsed = json.loads(leaf.blk_metadata_json)
+                if isinstance(parsed, dict):
+                    g = _extract_genre_names(parsed.get("genres"))
+                    if g:
+                        return g
+        if franchise_slug:
+            work = find_book_work(db, franchise_slug)
+            if work and work.bwk_metadata_json:
+                parsed = json.loads(work.bwk_metadata_json)
+                if isinstance(parsed, dict):
+                    g = _extract_genre_names(parsed.get("genres"))
+                    if g:
+                        return g
+    except Exception:
+        pass
+    return []
+
+
+def _game_leaf_genres(
+    db: Session,
+    franchise_slug: str,
+    leaf_id: str | None,
+    folder_path: str,
+) -> list[str]:
+    try:
+        from app.games_index import _game_id
+        from app.games_store import find_game_leaf, find_game_work
+
+        gid = (leaf_id or "").strip() or (_game_id(folder_path) if folder_path else "")
+        if gid:
+            leaf = find_game_leaf(db, gid)
+            if leaf and leaf.glk_metadata_json:
+                parsed = json.loads(leaf.glk_metadata_json)
+                if isinstance(parsed, dict):
+                    g = _extract_genre_names(parsed.get("genres"))
+                    if g:
+                        return g
+        if franchise_slug:
+            work = find_game_work(db, franchise_slug)
+            if work and work.gwk_metadata_json:
+                parsed = json.loads(work.gwk_metadata_json)
+                if isinstance(parsed, dict):
+                    g = _extract_genre_names(parsed.get("genres"))
+                    if g:
+                        return g
+    except Exception:
+        pass
+    return []
+
+
+def _leaf_catalog_genres(
+    db: Session,
+    mod: str,
+    *,
+    franchise: str,
+    franchise_slug: str | None,
+    leaf_id: str | None,
+    folder_path: str,
+    title: str | None,
+    leaf_dir: Path | None,
+    work_meta_cache: dict[str, dict],
+) -> list[str]:
+    if mod == "movies" and franchise_slug:
+        return _movie_leaf_genres(
+            db, franchise_slug, leaf_id, folder_path, work_meta_cache
+        )
+    if mod == "series" and franchise:
+        return _series_leaf_genres(db, franchise, leaf_id, title)
+    if mod == "books":
+        return _book_leaf_genres(
+            db, franchise_slug or "", leaf_id, folder_path, leaf_dir
+        )
+    if mod == "games":
+        return _game_leaf_genres(db, franchise_slug or "", leaf_id, folder_path)
+    return []
+
+
 def _ownership_leaf_art(
     mod: str,
     leaf_dir: Path | None,
@@ -602,13 +970,105 @@ def _ownership_leaf_art(
     return cover_url, banner_url, logo_url
 
 
+def _build_ownership_display_row(
+    db: Session,
+    mod: str,
+    it: dict[str, Any],
+    *,
+    media_root: Path | None,
+    work_meta_cache: dict[str, dict],
+    include_artwork: bool = False,
+) -> dict[str, Any]:
+    from app.franchise_index import normalize_franchise_slug
+    from app.leaf_ownership import normalize_folder_path
+
+    folder_path = normalize_folder_path(str(it.get("folder_path") or ""))
+    parsed = subject_from_ownership_folder(mod, folder_path)
+    local_franchise = str(parsed["franchise"] or "")
+    local_title = parsed["title"]
+    local_year = parsed["year"]
+    local_platform = parsed.get("platform")
+    franchise_id = (
+        normalize_franchise_slug(local_franchise) or local_franchise.casefold()
+        if local_franchise
+        else None
+    )
+    leaf_dir: Path | None = None
+    if media_root and folder_path:
+        candidate = media_root.joinpath(*folder_path.split("/"))
+        if candidate.is_dir():
+            leaf_dir = candidate
+    cover_url, banner_url, logo_url = _ownership_leaf_art(
+        mod, leaf_dir, local_franchise, media_root
+    )
+    art_scan = scan_physical_leaf_artwork(leaf_dir, media_root)
+    local_autographs = art_scan["autographs"]
+    autograph_images = art_scan["autograph_images"]
+    local_genres = _leaf_catalog_genres(
+        db,
+        mod,
+        franchise=local_franchise,
+        franchise_slug=franchise_id,
+        leaf_id=it.get("leaf_id"),
+        folder_path=folder_path,
+        title=local_title,
+        leaf_dir=leaf_dir,
+        work_meta_cache=work_meta_cache,
+    )
+
+    genres_override = it.get("genres_override")
+    autographs_override = it.get("autographs_override")
+    genres = genres_override if genres_override is not None else local_genres
+    autographs = (
+        autographs_override if autographs_override is not None else local_autographs
+    )
+    title = it.get("title_override") or local_title
+    franchise = it.get("franchise_override") or local_franchise
+    year = it.get("year_override") or local_year
+
+    row: dict[str, Any] = {
+        "id": it.get("id"),
+        "module": mod,
+        "folder_path": it.get("folder_path"),
+        "leaf_id": it.get("leaf_id"),
+        "owned": bool(it.get("owned")),
+        "signed": bool(it.get("signed")),
+        "title": title,
+        "year": year,
+        "date_iso": parsed.get("date_iso"),
+        "franchise": franchise,
+        "franchise_id": franchise_id,
+        "platform": local_platform,
+        "edition": it.get("edition"),
+        "format": it.get("format"),
+        "notes": it.get("notes"),
+        "subtitle": franchise,
+        "cover_url": cover_url,
+        "banner_url": banner_url,
+        "logo_url": logo_url,
+        "genres": genres,
+        "autographs": autographs,
+        "autograph_images": autograph_images,
+        "local": bool(leaf_dir),
+    }
+    if include_artwork:
+        row["artwork"] = art_scan["groups"]
+        row["total_images"] = art_scan["total_images"]
+        row["local_autographs"] = local_autographs
+        row["local_title"] = local_title
+        row["local_franchise"] = local_franchise
+        row["local_year"] = local_year
+        row["local_genres"] = local_genres
+        row["local_platform"] = local_platform
+    return row
+
+
 def list_ownership_display_items(
     db: Session, user_id: int, module: str
 ) -> list[dict]:
     """Owned/signed leaves with display fields for Physical browse / Excel."""
     from app.config import settings
-    from app.franchise_index import normalize_franchise_slug
-    from app.leaf_ownership import list_module, normalize_folder_path
+    from app.leaf_ownership import list_module
 
     mod = (module or "").casefold()
     data = list_module(db, user_id=user_id, module=mod)
@@ -617,51 +1077,15 @@ def list_ownership_display_items(
     work_meta_cache: dict[str, dict] = {}
     out: list[dict] = []
     for it in data.get("items") or []:
-        folder_path = normalize_folder_path(str(it.get("folder_path") or ""))
-        parsed = subject_from_ownership_folder(mod, folder_path)
-        franchise = str(parsed["franchise"] or "")
-        franchise_id = (
-            normalize_franchise_slug(franchise) or franchise.casefold()
-            if franchise
-            else None
-        )
-        leaf_dir: Path | None = None
-        if media_root and folder_path:
-            candidate = media_root.joinpath(*folder_path.split("/"))
-            if candidate.is_dir():
-                leaf_dir = candidate
-        cover_url, banner_url, logo_url = _ownership_leaf_art(
-            mod, leaf_dir, franchise, media_root
-        )
-        autographs = _scan_leaf_autographs(leaf_dir)
-        genres: list[str] = []
-        if mod == "movies" and franchise_id:
-            genres = _movie_leaf_genres(
-                db,
-                franchise_id,
-                it.get("leaf_id"),
-                folder_path,
-                work_meta_cache,
-            )
         out.append(
-            {
-                "id": it.get("id"),
-                "module": mod,
-                "folder_path": it.get("folder_path"),
-                "leaf_id": it.get("leaf_id"),
-                "owned": bool(it.get("owned")),
-                "signed": bool(it.get("signed")),
-                "title": parsed["title"],
-                "year": parsed["year"],
-                "franchise": parsed["franchise"],
-                "franchise_id": franchise_id,
-                "subtitle": parsed["franchise"],
-                "cover_url": cover_url,
-                "banner_url": banner_url,
-                "logo_url": logo_url,
-                "genres": genres,
-                "autographs": autographs,
-            }
+            _build_ownership_display_row(
+                db,
+                mod,
+                it,
+                media_root=media_root,
+                work_meta_cache=work_meta_cache,
+                include_artwork=False,
+            )
         )
     out.sort(
         key=lambda row: (
@@ -671,6 +1095,102 @@ def list_ownership_display_items(
         )
     )
     return out
+
+
+def get_ownership_item_detail(
+    db: Session,
+    user_id: int,
+    *,
+    module: str,
+    folder_path: str,
+) -> dict[str, Any] | None:
+    """Full edit-modal detail for a single owned Physical leaf + local artwork list."""
+    from app.config import settings
+    from app.leaf_ownership import get_row, normalize_module, serialize
+
+    mod = normalize_module(module)
+    if not mod:
+        return None
+    row = get_row(db, user_id=user_id, module=mod, folder_path=folder_path)
+    if not row:
+        return None
+    raw_root = settings.media_root
+    media_root = Path(raw_root) if raw_root and Path(raw_root).is_dir() else None
+    return _build_ownership_display_row(
+        db,
+        mod,
+        serialize(row),
+        media_root=media_root,
+        work_meta_cache={},
+        include_artwork=True,
+    )
+
+
+def sync_ownership_leaf_local(
+    db: Session,
+    *,
+    module: str,
+    folder_path: str,
+    leaf_id: str | None = None,
+) -> dict[str, Any]:
+    """Freshly scan local files (artwork + Autograph - *) and catalog metadata for a leaf."""
+    from app.config import settings
+    from app.franchise_index import normalize_franchise_slug
+    from app.leaf_ownership import normalize_folder_path, normalize_module
+
+    mod = normalize_module(module)
+    rel = normalize_folder_path(folder_path)
+    if not mod or not rel:
+        raise ValueError("Invalid module or folder_path")
+
+    raw_root = settings.media_root
+    media_root = Path(raw_root) if raw_root and Path(raw_root).is_dir() else None
+    parsed = subject_from_ownership_folder(mod, rel)
+    franchise = str(parsed["franchise"] or "")
+    franchise_id = (
+        normalize_franchise_slug(franchise) or franchise.casefold()
+        if franchise
+        else None
+    )
+    leaf_dir: Path | None = None
+    if media_root:
+        candidate = media_root.joinpath(*rel.split("/"))
+        if candidate.is_dir():
+            leaf_dir = candidate
+
+    cover_url, banner_url, logo_url = _ownership_leaf_art(
+        mod, leaf_dir, franchise, media_root
+    )
+    art_scan = scan_physical_leaf_artwork(leaf_dir, media_root)
+    genres = _leaf_catalog_genres(
+        db,
+        mod,
+        franchise=franchise,
+        franchise_slug=franchise_id,
+        leaf_id=leaf_id,
+        folder_path=rel,
+        title=parsed["title"],
+        leaf_dir=leaf_dir,
+        work_meta_cache={},
+    )
+    return {
+        "module": mod,
+        "folder_path": rel,
+        "local": bool(leaf_dir),
+        "title": parsed["title"],
+        "franchise": franchise,
+        "year": parsed["year"],
+        "date_iso": parsed.get("date_iso"),
+        "platform": parsed.get("platform"),
+        "genres": genres,
+        "autographs": art_scan["autographs"],
+        "autograph_images": art_scan["autograph_images"],
+        "artwork": art_scan["groups"],
+        "cover_url": cover_url,
+        "banner_url": banner_url,
+        "logo_url": logo_url,
+        "total_images": art_scan["total_images"],
+    }
 
 
 def serialize_media_collection(

@@ -3423,18 +3423,23 @@ html[data-phone] .app-menu-player-toggle {
 .dash-scroll--icons .dash-morph--circle:not(.is-expanded),
 .dash-scroll--icons .dash-placeholder-item.dash-morph--circle,
 .dash-scroll--icons .dash-placeholder-item.dash-morph--square {
-  aspect-ratio: 1;
-  height: auto;
-  max-height: 100%;
-  max-width: min(100%, 100cqh);
-  align-self: center;
+  aspect-ratio: 1 !important;
+  height: auto !important;
+  max-height: 100% !important;
+  max-width: min(100%, 100cqh) !important;
+  align-self: center !important;
 }
 .dash-scroll--icons .dash-morph--square:not(.is-expanded) .dash-morph__frame,
-.dash-scroll--icons .dash-morph--circle:not(.is-expanded) .dash-morph__frame {
-  aspect-ratio: 1;
-  width: 100%;
-  height: auto;
-  max-height: 100%;
+.dash-scroll--icons .dash-morph--circle:not(.is-expanded) .dash-morph__frame,
+.dash-scroll--icons .dash-placeholder-item.dash-morph--circle .dash-morph__frame,
+.dash-scroll--icons .dash-placeholder-item.dash-morph--square .dash-morph__frame {
+  aspect-ratio: 1 !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: 100% !important;
+}
+.dash-scroll--icons .dash-placeholder-item.dash-morph--circle .dash-morph__frame {
+  border-radius: 50% !important;
 }
 
 /* Pinned / home player: keep Best Artists circles round (not ovals) */
@@ -3782,10 +3787,10 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
     margin-inline: 0;
     border-radius: 0 !important;
   }
-  .series-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item,
-  .movies-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item,
-  .books-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item,
-  .games-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item,
+  .series-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+  .movies-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+  .books-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+  .games-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
   .series-dashboard .dash-scroll--flags .dash-morph.dash-placeholder-item,
   .movies-dashboard .dash-scroll--flags .dash-morph.dash-placeholder-item,
   .books-dashboard .dash-scroll--flags .dash-morph.dash-placeholder-item,
@@ -3794,6 +3799,46 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   .dash-scroll--tracks .dash-morph.dash-placeholder-item {
     height: 100%;
     align-self: stretch;
+  }
+  /* Best Sagas / Artists placeholders must stay circles/squares — never stretch to ovals. */
+  .series-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .movies-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .books-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .games-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .music-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .series-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--square,
+  .movies-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--square,
+  .books-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--square,
+  .games-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--square,
+  .music-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--square {
+    height: auto !important;
+    align-self: center !important;
+    aspect-ratio: 1 !important;
+    max-width: min(100%, 100cqh) !important;
+    max-height: 100% !important;
+  }
+  .series-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle .dash-morph__frame,
+  .movies-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle .dash-morph__frame,
+  .books-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle .dash-morph__frame,
+  .games-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle .dash-morph__frame,
+  .music-dashboard .dash-scroll--icons .dash-morph.dash-placeholder-item.dash-morph--circle .dash-morph__frame {
+    aspect-ratio: 1 !important;
+    width: 100% !important;
+    height: auto !important;
+    border-radius: 50% !important;
+  }
+}
+
+/* Inactive circle/square placeholders shrink with siblings when a card is hovered/expanded. */
+@media (hover: hover) and (pointer: fine) {
+  .dash-scroll--icons:has(.dash-morph.is-expanded) .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .dash-scroll--icons:has(.dash-morph:hover) .dash-morph.dash-placeholder-item.dash-morph--circle,
+  .dash-scroll--icons:has(.dash-morph.is-expanded) .dash-morph.dash-placeholder-item.dash-morph--square,
+  .dash-scroll--icons:has(.dash-morph:hover) .dash-morph.dash-placeholder-item.dash-morph--square {
+    transform: scale(0.92);
+    filter: brightness(0.52);
+    opacity: 0.72;
+    max-width: min(100%, calc(100cqh * 0.92)) !important;
   }
 }
 
@@ -4064,12 +4109,12 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
 .series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-icon-item,
 .movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-icon-item,
 .books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-icon-item,
-.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item,
-.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item,
-.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item,
-.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph,
-.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph,
-.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph {
+.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item:not(.dash-morph--circle):not(.dash-morph--square),
+.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph:not(.dash-morph--circle):not(.dash-morph--square),
+.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph:not(.dash-morph--circle):not(.dash-morph--square),
+.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph:not(.dash-morph--circle):not(.dash-morph--square) {
   flex: 0 0 calc(100% / 3);
   width: calc(100% / 3);
   max-width: calc(100% / 3);
@@ -4081,6 +4126,22 @@ html.mystack-player-pinned .dash-scroll--icons .dash-morph--square:not(.is-expan
   justify-content: flex-start;
   gap: 0;
   overflow: visible;
+}
+.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--circle,
+.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--circle,
+.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--circle,
+.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--square,
+.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--square,
+.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-morph--square,
+.series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item.dash-morph--circle,
+.movies-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item.dash-morph--circle,
+.books-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-placeholder-item.dash-morph--circle {
+  flex: 0 0 auto;
+  width: min(32%, 100cqh);
+  max-width: min(32%, 100cqh);
+  aspect-ratio: 1 !important;
+  height: auto !important;
+  align-self: center;
 }
 
 .series-dashboard.music-dashboard--mobile-landscape .dash-scroll--icons .dash-icon-item-cover,
@@ -30346,6 +30407,14 @@ button.series-audio-player__source-link:focus-visible {
   pointer-events: none;
 }
 
+.release-page--banner-layout .release-page__more-info-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  width: 100%;
+  background: rgba(0, 0, 0, 0.42);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
 .release-page--banner-layout .release-page__more-info {
   display: flex;
   align-items: center;
@@ -30354,8 +30423,8 @@ button.series-audio-player__source-link:focus-visible {
   margin: 0;
   padding: 0.28rem 0.65rem;
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(0, 0, 0, 0.42);
+  border-bottom: none;
+  background: transparent;
   color: color-mix(in srgb, var(--text) 78%, #fff);
   font: inherit;
   font-size: 0.62rem;
@@ -30365,6 +30434,30 @@ button.series-audio-player__source-link:focus-visible {
   cursor: pointer;
   line-height: 1.2;
   min-height: 1.55rem;
+  min-width: 0;
+}
+.release-page--banner-layout .release-page__more-info-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.release-page--banner-layout .release-page__panel-viz--more-info {
+  opacity: 1;
+  pointer-events: auto;
+  align-self: center;
+  width: 2rem;
+  height: 100%;
+  min-height: 1.55rem;
+  margin-right: 0.15rem;
+  color: rgba(255, 255, 255, 0.62);
+}
+.release-page--banner-layout .release-page__panel-viz--more-info:hover,
+.release-page--banner-layout .release-page__panel-viz--more-info.is-active {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--accent, #00d4c8);
 }
 
 .release-page--banner-layout .release-page__more-info--track,
@@ -36906,14 +36999,14 @@ button.series-audio-player__source-link:focus-visible {
 }
 .hobbies-collection-editor__art-row {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
   gap: 0.5rem;
   width: 100%;
   align-items: stretch;
 }
 @media (max-width: 640px) {
   .hobbies-collection-editor__art-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr));
   }
 }
 .hobbies-collection-editor__name-row {
@@ -36937,35 +37030,61 @@ button.series-audio-player__source-link:focus-visible {
   border: none;
   padding: 0;
 }
-.hobbies-collection-editor__media-field {
+.hobbies-collection-editor__media-field,
+.artist-admin-form label.hobbies-collection-editor__media-field {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.35rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.65rem;
   min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.hobbies-collection-editor__media-field--inline {
+  flex-wrap: wrap;
 }
 .hobbies-collection-editor__media-label {
+  flex: 0 0 auto;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--text) 55%, transparent);
+  white-space: nowrap;
 }
 .hobbies-collection-editor__media-select {
   appearance: none;
+  flex: 1 1 auto;
   width: min(100%, 16rem);
+  max-width: 16rem;
   margin: 0;
-  padding: 0.4rem 0.65rem;
-  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  border-radius: 0;
-  background: #0a0a0a;
+  padding: 0.35rem 1.75rem 0.35rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%)
+      calc(100% - 0.85rem) calc(50% - 0.12rem) / 0.35rem 0.35rem no-repeat,
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%)
+      calc(100% - 0.55rem) calc(50% - 0.12rem) / 0.35rem 0.35rem no-repeat,
+    color-mix(in srgb, var(--bg) 82%, transparent);
+  background-repeat: no-repeat;
   color: var(--text);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  text-align: left;
+}
+.hobbies-collection-editor__media-select:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .hobbies-collection-editor__media-select:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.artist-admin-form label.hobbies-collection-editor__private-check.ms-checkbox {
+  align-self: flex-start;
+  justify-content: flex-start;
+  margin: 0.15rem 0 0;
 }
 .hobbies-collection-editor__link-list {
   display: flex;
@@ -37039,7 +37158,8 @@ button.series-audio-player__source-link:focus-visible {
   border-style: solid;
   padding: 0;
 }
-.hobbies-collection-editor__icon img {
+.hobbies-collection-editor__icon img,
+.hobbies-collection-editor__icon video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -37911,6 +38031,134 @@ button.series-audio-player__source-link:focus-visible {
 .physical-collection-browse__card-franchise:hover {
   color: var(--accent);
   text-decoration: underline;
+}
+.physical-collection-browse__card-edit {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  z-index: 5;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, #fff 55%, transparent);
+  background: color-mix(in srgb, #000 35%, transparent);
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+.collection-card:hover .physical-collection-browse__card-edit,
+.collection-card:focus-within .physical-collection-browse__card-edit,
+.physical-collection-browse__card-edit:focus-visible {
+  opacity: 1;
+}
+.physical-collection-browse__card-edit:hover {
+  border-color: #fff;
+  background: color-mix(in srgb, #000 65%, transparent);
+}
+.physical-collection-browse__edit-btn {
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+}
+.physical-collection-modal__autograph-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.1rem 0 0.25rem;
+}
+.physical-collection-modal__autograph-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.45rem 0.15rem 0.2rem;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+.physical-collection-modal__autograph-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.physical-collection-modal__autograph-thumb {
+  width: 1.4rem;
+  height: 1.4rem;
+  object-fit: cover;
+  display: block;
+}
+.physical-collection-modal__art-link {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.physical-collection-modal__art-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.physical-collection-modal__preview {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(8px);
+}
+.physical-collection-modal__preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-width: 100%;
+  max-height: 100%;
+  width: min(38rem, 100%);
+}
+.physical-collection-modal__preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.physical-collection-modal__preview-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.physical-collection-modal__preview-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.physical-collection-modal__preview-img-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  max-height: 62vh;
+  overflow: hidden;
+}
+.physical-collection-modal__preview-img {
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  display: block;
 }
 .files-module__search-panel {
   display: flex;
@@ -39210,6 +39458,9 @@ html[data-phone] .global-music-bar__viz-hit {
   height: 100%;
   object-fit: cover;
   display: block;
+  /* Promote to compositor; avoid layout thrash from video frames. */
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 .music-visualizer__beat {
   position: absolute;
@@ -39217,15 +39468,37 @@ html[data-phone] .global-music-bar__viz-hit {
   z-index: 3;
   pointer-events: none;
   opacity: 0;
+  transform: translateZ(0);
+}
+/* Standard / landscape: keep the original inset beat glow (no box-shadow transition). */
+.music-visualizer.is-landscape .music-visualizer__beat {
   box-shadow:
     inset 0 0 calc(28px + 48px * var(--beat-strength, 0))
       color-mix(in srgb, var(--beat-accent, var(--accent)) calc(22% + 48% * var(--beat-strength, 0)), transparent),
     inset 0 0 calc(10px + 18px * var(--beat-bass, 0))
       color-mix(in srgb, var(--accent) calc(12% + 32% * var(--beat-bass, 0)), transparent);
-  transition: opacity 0.15s ease, box-shadow 0.05s linear;
+  transition: opacity 0.15s ease;
 }
-.music-visualizer.is-playing .music-visualizer__beat {
+.music-visualizer.is-landscape.is-playing .music-visualizer__beat {
   opacity: 1;
+}
+/* Portrait / mobile: cheap radial wash (avoids per-frame inset shadow cost). */
+.music-visualizer.is-portrait .music-visualizer__beat {
+  background: radial-gradient(
+    ellipse 90% 70% at 50% 55%,
+    color-mix(
+      in srgb,
+      var(--beat-accent, var(--accent))
+        calc(10% + 28% * var(--beat-strength, 0) + 10% * var(--beat-bass, 0)),
+      transparent
+    ),
+    transparent 72%
+  );
+  transition: opacity 0.12s ease;
+  will-change: opacity;
+}
+.music-visualizer.is-portrait.is-playing .music-visualizer__beat {
+  opacity: calc(0.35 + 0.65 * var(--beat-strength, 0));
 }
 @media (prefers-reduced-motion: reduce) {
   .music-visualizer__beat {
@@ -39252,17 +39525,34 @@ html[data-phone] .global-music-bar__viz-hit {
     0 0 18px rgba(0, 0, 0, 0.55),
     0 0 2px rgba(0, 0, 0, 0.9);
 }
-.music-visualizer__synced--in-chrome {
-  position: relative;
-  left: auto;
-  right: auto;
-  bottom: auto;
-  z-index: 2;
+.music-visualizer__synced--dock {
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  z-index: 8;
   max-width: none;
-  width: 100%;
   text-align: center;
   pointer-events: none;
-  order: 1;
+  bottom: max(1rem, calc(env(safe-area-inset-bottom) + 0.85rem));
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 18px rgba(0, 0, 0, 0.55),
+    0 0 2px rgba(0, 0, 0, 0.9);
+}
+.music-visualizer__synced--dock.is-raised {
+  /* Lift above transport + meta; height measured into --viz-chrome-lift. */
+  transform: translate3d(0, calc(-1 * var(--viz-chrome-lift, 9.75rem)), 0);
+}
+.music-visualizer__synced--dock.is-lowered {
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-visualizer__synced--dock {
+    transition: none;
+  }
 }
 .music-visualizer__synced-line {
   margin: 0.12rem 0;
@@ -39354,24 +39644,34 @@ html[data-phone] .global-music-bar__viz-hit {
   z-index: 7;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.28s ease;
+  transform: translate3d(0, 10px, 0);
+  transition:
+    opacity 0.28s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .music-visualizer__chrome.is-visible {
   opacity: 1;
   pointer-events: auto;
+  transform: translate3d(0, 0, 0);
 }
 .music-visualizer__chrome-dim {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 11rem;
+  height: 16rem;
+  /* Soft fade only — no mask/edge that reads as a hard top line. */
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.78) 0%,
-    rgba(0, 0, 0, 0.42) 48%,
-    transparent 100%
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.55) 28%,
+    rgba(0, 0, 0, 0.28) 52%,
+    rgba(0, 0, 0, 0.1) 74%,
+    rgba(0, 0, 0, 0) 100%
   );
+  border: 0;
+  box-shadow: none;
+  outline: none;
   pointer-events: none;
   z-index: 0;
 }
@@ -39410,6 +39710,11 @@ html[data-phone] .global-music-bar__viz-hit {
   border-radius: 4px;
   z-index: 2;
   background: #222;
+  pointer-events: none;
+}
+.music-visualizer__cover video,
+video.music-visualizer__cover {
+  display: block;
 }
 .music-visualizer__cover--empty {
   display: block;
@@ -39426,6 +39731,8 @@ html[data-phone] .global-music-bar__viz-hit {
 }
 .music-visualizer__art-stack.is-spinning .music-visualizer__disc {
   animation: music-viz-spin 8s linear infinite;
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
 .music-visualizer__art-stack.is-vinyl .music-visualizer__disc {
   left: 0;
@@ -39437,7 +39744,10 @@ html[data-phone] .global-music-bar__viz-hit {
   width: 5.6rem;
 }
 @keyframes music-viz-spin {
-  to {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
     transform: rotate(360deg);
   }
 }
@@ -39467,6 +39777,7 @@ html[data-phone] .global-music-bar__viz-hit {
   gap: 0.4rem;
   margin-top: 0.22rem;
   min-height: 1.35rem;
+  min-width: 0;
   color: rgba(255, 255, 255, 0.88);
   font-size: 0.86rem;
   font-weight: 600;
@@ -39526,12 +39837,46 @@ html[data-phone] .global-music-bar__viz-hit {
   white-space: nowrap;
   overflow: hidden;
 }
-.music-visualizer.is-portrait .music-visualizer__album-title.billboard-text--scroll .billboard-text-inner {
-  width: max-content;
+.music-visualizer__fit-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.music-visualizer__fit-text-clip {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+}
+.music-visualizer__fit-text-inner {
+  display: inline-block;
   max-width: none;
-  overflow: visible;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.music-visualizer.is-portrait .music-visualizer__title.music-visualizer__fit-text {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow: hidden;
   text-overflow: clip;
-  animation: billboard-pan var(--scroll-duration, 6s) linear infinite;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+.music-visualizer.is-portrait .music-visualizer__artist-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: inherit;
+  font: inherit;
+}
+.music-visualizer.is-portrait .music-visualizer__fit-text.is-scroll .music-visualizer__fit-text-inner {
+  /* Occasional pan: long holds at each end via billboard-pan keyframes. */
+  animation: billboard-pan var(--scroll-duration, 8s) linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-visualizer.is-portrait .music-visualizer__fit-text.is-scroll .music-visualizer__fit-text-inner {
+    animation: none;
+  }
 }
 .music-visualizer__transport-row {
   display: contents;
@@ -39636,7 +39981,16 @@ html[data-phone] .global-music-bar__viz-hit {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.2s ease, background 0.2s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    opacity 0.28s ease;
+}
+.music-visualizer.is-chrome .music-visualizer__exit {
+  opacity: 1;
+  pointer-events: auto;
 }
 .music-visualizer__exit:hover {
   color: var(--accent);
@@ -39709,11 +40063,7 @@ html[data-phone] .global-music-bar__viz-hit {
   min-height: 11rem;
 }
 .music-visualizer.is-portrait .music-visualizer__chrome-dim {
-  height: 16.5rem;
-}
-.music-visualizer.is-portrait .music-visualizer__synced--in-chrome {
-  order: 1;
-  margin-bottom: 0.1rem;
+  height: 17rem;
 }
 .music-visualizer.is-portrait .music-visualizer__transport-row {
   display: flex;
@@ -39722,7 +40072,7 @@ html[data-phone] .global-music-bar__viz-hit {
   width: 100%;
   position: relative;
   min-height: 3.4rem;
-  order: 2;
+  order: 1;
 }
 .music-visualizer.is-portrait .music-visualizer__transport {
   grid-column: auto;
@@ -39733,7 +40083,7 @@ html[data-phone] .global-music-bar__viz-hit {
   align-items: center;
   gap: 0.55rem;
   width: 100%;
-  order: 3;
+  order: 2;
 }
 .music-visualizer.is-portrait .music-visualizer__meta {
   flex-direction: row;

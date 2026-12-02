@@ -949,3 +949,22 @@ def migrate_schema(eng: Engine) -> None:
                     'WHERE "sgnID" = 3000047 AND "sgnGenreID" = 300003'
                 )
             )
+
+        if "leaf_ownership" in tables:
+            cols = {c["name"] for c in inspect(eng).get_columns("leaf_ownership")}
+            for col, typ in (
+                ("lfoTitle", "TEXT"),
+                ("lfoFranchise", "TEXT"),
+                ("lfoYear", "TEXT"),
+                ("lfoEdition", "TEXT"),
+                ("lfoFormat", "TEXT"),
+                ("lfoGenresJson", "TEXT"),
+                ("lfoAutographsJson", "TEXT"),
+                ("lfoNotes", "TEXT"),
+            ):
+                if col not in cols:
+                    conn.execute(
+                        text(
+                            f'ALTER TABLE leaf_ownership ADD COLUMN "{col}" {typ}'
+                        )
+                    )

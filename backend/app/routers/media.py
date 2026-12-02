@@ -39,6 +39,14 @@ class LeafOwnershipBody(BaseModel):
     leaf_id: str | None = None
     owned: bool | None = None
     signed: bool | None = None
+    title: str | None = None
+    franchise: str | None = None
+    year: str | None = None
+    edition: str | None = None
+    format: str | None = None
+    genres: list[str] | None = None
+    autographs: list[str] | None = None
+    notes: str | None = None
 
 
 class OwnershipImportCommitBody(BaseModel):
@@ -146,16 +154,58 @@ def ownership_status(
     )
 
 
+@router.get("/ownership/item")
+def ownership_item_detail(
+    module: str = Query(..., min_length=1),
+    folder_path: str = Query(..., min_length=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.leaf_ownership import normalize_module
+    from app.media_collections import get_ownership_item_detail
+
+    if not normalize_module(module):
+        raise HTTPException(400, "Invalid module")
+    detail = get_ownership_item_detail(
+        db, user.usr_id, module=module, folder_path=folder_path
+    )
+    if not detail:
+        raise HTTPException(404, "Collection item not found")
+    return detail
+
+
+@router.get("/ownership/sync")
+def ownership_sync_local(
+    module: str = Query(..., min_length=1),
+    folder_path: str = Query(..., min_length=1),
+    leaf_id: str | None = Query(None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    from app.leaf_ownership import normalize_module
+    from app.media_collections import sync_ownership_leaf_local
+
+    if not normalize_module(module):
+        raise HTTPException(400, "Invalid module")
+    try:
+        return sync_ownership_leaf_local(
+            db, module=module, folder_path=folder_path, leaf_id=leaf_id
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.put("/ownership")
 def ownership_upsert(
     body: LeafOwnershipBody,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    from app.leaf_ownership import normalize_module, upsert
+    from app.leaf_ownership import UNSET, normalize_module, upsert
 
     if not normalize_module(body.module):
         raise HTTPException(400, "Invalid module")
+    fields = body.model_fields_set
     try:
         return upsert(
             db,
@@ -165,6 +215,14 @@ def ownership_upsert(
             leaf_id=body.leaf_id,
             owned=body.owned,
             signed=body.signed,
+            title=body.title if "title" in fields else UNSET,
+            franchise=body.franchise if "franchise" in fields else UNSET,
+            year=body.year if "year" in fields else UNSET,
+            edition=body.edition if "edition" in fields else UNSET,
+            format=body.format if "format" in fields else UNSET,
+            genres=body.genres if "genres" in fields else UNSET,
+            autographs=body.autographs if "autographs" in fields else UNSET,
+            notes=body.notes if "notes" in fields else UNSET,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

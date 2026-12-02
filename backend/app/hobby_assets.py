@@ -7,6 +7,8 @@ from pathlib import Path
 from app.config import settings
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif")
+VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
+ART_EXTS = IMAGE_EXTS + VIDEO_EXTS
 PDF_EXT = ".pdf"
 ART_STEMS = {
     "cover": ("cover",),
@@ -15,6 +17,8 @@ ART_STEMS = {
     "landscape": ("landscape",),
     "banner": ("banner",),
     "portrait": ("portrait",),
+    "visualizer": ("visualizer", "cover - visualizer"),
+    "canvas": ("canvas", "cover - canvas"),
 }
 
 STEM_BY_KIND = {
@@ -24,6 +28,8 @@ STEM_BY_KIND = {
     "landscape": "Landscape",
     "banner": "Banner",
     "portrait": "Portrait",
+    "visualizer": "Visualizer",
+    "canvas": "Canvas",
 }
 
 
@@ -140,7 +146,7 @@ def _find_stem(folder: Path, stems: tuple[str, ...]) -> Path | None:
     want = {_norm(s) for s in stems}
     try:
         for f in folder.iterdir():
-            if not f.is_file() or f.suffix.lower() not in IMAGE_EXTS:
+            if not f.is_file() or f.suffix.lower() not in ART_EXTS:
                 continue
             if _norm(f.stem) in want or f.stem.casefold() in {
                 s.casefold() for s in stems
@@ -182,6 +188,8 @@ def hobby_folder_urls(collection_name: str) -> dict[str, str | None]:
         "landscape_url": None,
         "banner_url": None,
         "portrait_url": None,
+        "visualizer_url": None,
+        "canvas_url": None,
     }
     folder = _resolve_collection_folder(collection_name)
     if not folder:
@@ -194,6 +202,8 @@ def hobby_folder_urls(collection_name: str) -> dict[str, str | None]:
         ("landscape", "landscape_url"),
         ("banner", "banner_url"),
         ("portrait", "portrait_url"),
+        ("visualizer", "visualizer_url"),
+        ("canvas", "canvas_url"),
     ):
         hit = _find_stem(folder, ART_STEMS[kind])
         out[key] = _media_url(hit) if hit else None
@@ -329,24 +339,31 @@ def store_collection_art_file(
     *,
     kind: str = "cover",
 ) -> str:
-    """Save Cover/Icon/Logo/Landscape/Banner/Portrait under Media/Hobbies/{Collection}/.
+    """Save Cover/Icon/Logo/…/Visualizer/Canvas under Media/Hobbies/{Collection}/.
 
     Returns media-root-relative path. Cover also regenerates folder.ico.
+    Visualizer/Canvas may be video; other kinds stay image.
     """
     folder = ensure_collection_folder(collection_name)
     if not folder:
         raise RuntimeError("Hobbies media folder is not available (check MYSTACK_MEDIA_ROOT)")
     suffix = ext if ext.startswith(".") else f".{ext}"
-    if suffix.lower() not in IMAGE_EXTS:
-        suffix = ".png"
     kind_key = (kind or "cover").strip().casefold()
     stem = STEM_BY_KIND.get(kind_key)
     if not stem:
         stem = "Cover"
         kind_key = "cover"
-    # Remove prior art of this kind (any extension)
+    motion_kind = kind_key in {"visualizer", "canvas"}
+    allowed = ART_EXTS if motion_kind else IMAGE_EXTS
+    if suffix.lower() not in allowed:
+        suffix = ".mp4" if motion_kind else ".png"
+    # Remove prior art of this kind (any allowed extension)
     for f in list(folder.iterdir()) if folder.is_dir() else []:
-        if f.is_file() and f.stem.casefold() == stem.casefold() and f.suffix.lower() in IMAGE_EXTS:
+        if (
+            f.is_file()
+            and f.stem.casefold() == stem.casefold()
+            and f.suffix.lower() in ART_EXTS
+        ):
             try:
                 f.unlink()
             except OSError:

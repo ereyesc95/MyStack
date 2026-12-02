@@ -153,6 +153,8 @@ type HobbyArtUrls = {
   landscape_url?: string | null;
   banner_url?: string | null;
   portrait_url?: string | null;
+  visualizer_url?: string | null;
+  canvas_url?: string | null;
 };
 
 /** Card face URL by orientation; Cover is the universal fallback. */
@@ -194,6 +196,8 @@ async function uploadHobbyArts(
     "landscape",
     "banner",
     "portrait",
+    "visualizer",
+    "canvas",
   ];
   for (const kind of order) {
     const file = files[kind];
@@ -1325,11 +1329,13 @@ function ArtPickButton({
   previewUrl,
   file,
   onPick,
+  accept = "image/*",
 }: {
   label: string;
   previewUrl: string | null;
   file: File | null;
   onPick: (file: File | null) => void;
+  accept?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -1343,12 +1349,15 @@ function ArtPickButton({
     return () => URL.revokeObjectURL(url);
   }, [file]);
   const shown = objectUrl || previewUrl;
+  const shownIsVideo =
+    Boolean(file?.type.startsWith("video/")) ||
+    /\.(mp4|webm|mov|m4v)(?:$|[?#])/i.test(shown || "");
   return (
     <>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={accept}
         hidden
         onChange={(e) => onPick(e.target.files?.[0] ?? null)}
       />
@@ -1362,7 +1371,11 @@ function ArtPickButton({
       >
         {shown ? (
           <>
-            <img src={shown} alt="" />
+            {shownIsVideo ? (
+              <video src={shown} muted playsInline preload="metadata" />
+            ) : (
+              <img src={shown} alt="" />
+            )}
             <span className="hobbies-collection-editor__icon-overlay" aria-hidden>
               Change
             </span>
@@ -1414,6 +1427,8 @@ function HobbyIdentityModal({
         landscape_url: target.collection.landscape_url,
         banner_url: target.collection.banner_url,
         portrait_url: target.collection.portrait_url,
+        visualizer_url: target.collection.visualizer_url,
+        canvas_url: target.collection.canvas_url,
         mark: target.collection.mark_icon_url,
         logo: target.collection.logo_url,
       };
@@ -1424,6 +1439,8 @@ function HobbyIdentityModal({
         landscape_url: target.collection?.landscape_url,
         banner_url: target.collection?.banner_url,
         portrait_url: target.collection?.portrait_url,
+        visualizer_url: target.collection?.visualizer_url,
+        canvas_url: target.collection?.canvas_url,
         mark: target.collection?.mark_icon_url || target.preset.icon_url,
         logo: target.collection?.logo_url || target.preset.logo_url,
       };
@@ -1438,6 +1455,8 @@ function HobbyIdentityModal({
   const [landscapeFile, setLandscapeFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [portraitFile, setPortraitFile] = useState<File | null>(null);
+  const [visualizerFile, setVisualizerFile] = useState<File | null>(null);
+  const [canvasFile, setCanvasFile] = useState<File | null>(null);
   const [previews, setPreviews] = useState({
     cover: hobbyRealArtUrl(seedArts.cover_url),
     icon: hobbyRealArtUrl(seedArts.mark),
@@ -1445,6 +1464,8 @@ function HobbyIdentityModal({
     landscape: hobbyRealArtUrl(seedArts.landscape_url),
     banner: hobbyRealArtUrl(seedArts.banner_url),
     portrait: hobbyRealArtUrl(seedArts.portrait_url),
+    visualizer: hobbyRealArtUrl(seedArts.visualizer_url),
+    canvas: hobbyRealArtUrl(seedArts.canvas_url),
   });
   const [busy, setBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -1483,6 +1504,8 @@ function HobbyIdentityModal({
             : landscapeFile,
         banner: bannerFile,
         portrait: portraitFile,
+        visualizer: visualizerFile,
+        canvas: canvasFile,
       });
       await onSaved();
     } catch (e) {
@@ -1587,6 +1610,26 @@ function HobbyIdentityModal({
               }
               file={portraitFile}
               onPick={setPortraitFile}
+            />
+            <ArtPickButton
+              label="visualizer"
+              previewUrl={
+                previews.visualizer
+                  ? withMediaAccess(previews.visualizer)
+                  : null
+              }
+              file={visualizerFile}
+              onPick={setVisualizerFile}
+              accept="image/*,video/*"
+            />
+            <ArtPickButton
+              label="canvas"
+              previewUrl={
+                previews.canvas ? withMediaAccess(previews.canvas) : null
+              }
+              file={canvasFile}
+              onPick={setCanvasFile}
+              accept="image/*,video/*"
             />
           </div>
           <div className="hobbies-collection-editor__name-row">
@@ -1740,6 +1783,8 @@ function HobbyCollectionEditorModal({
   const [landscapeFile, setLandscapeFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [portraitFile, setPortraitFile] = useState<File | null>(null);
+  const [visualizerFile, setVisualizerFile] = useState<File | null>(null);
+  const [canvasFile, setCanvasFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [franchiseOptions, setFranchiseOptions] = useState<string[]>([]);
@@ -1914,6 +1959,8 @@ function HobbyCollectionEditorModal({
             logo: logoFile,
             banner: bannerFile,
             portrait: portraitFile,
+            visualizer: visualizerFile,
+            canvas: canvasFile,
           });
         } else if (collection) {
           saved = await updateHobbyCollection(collection.id, { name: title });
@@ -1925,6 +1972,8 @@ function HobbyCollectionEditorModal({
               landscape: null,
               banner: bannerFile,
               portrait: portraitFile,
+              visualizer: visualizerFile,
+              canvas: canvasFile,
             })) || saved;
         } else {
           throw new Error("Missing collection");
@@ -2014,6 +2063,8 @@ function HobbyCollectionEditorModal({
           landscape: landscapeFile,
           banner: bannerFile,
           portrait: portraitFile,
+          visualizer: visualizerFile,
+          canvas: canvasFile,
         });
       } else if (collection) {
         saved = await updateHobbyCollection(collection.id, {
@@ -2037,6 +2088,8 @@ function HobbyCollectionEditorModal({
             landscape: landscapeFile,
             banner: bannerFile,
             portrait: portraitFile,
+            visualizer: visualizerFile,
+            canvas: canvasFile,
           })) || saved;
       } else {
         throw new Error("Missing collection");
@@ -2068,6 +2121,8 @@ function HobbyCollectionEditorModal({
   const existingLandscape = hobbyRealArtUrl(collection?.landscape_url);
   const existingBanner = hobbyRealArtUrl(collection?.banner_url);
   const existingPortrait = hobbyRealArtUrl(collection?.portrait_url);
+  const existingVisualizer = hobbyRealArtUrl(collection?.visualizer_url);
+  const existingCanvas = hobbyRealArtUrl(collection?.canvas_url);
 
   return (
     <ModalPortal onClose={onClose}>
@@ -2162,6 +2217,26 @@ function HobbyCollectionEditorModal({
                 file={portraitFile}
                 onPick={setPortraitFile}
               />
+              <ArtPickButton
+                label="visualizer"
+                previewUrl={
+                  existingVisualizer
+                    ? withMediaAccess(existingVisualizer)
+                    : null
+                }
+                file={visualizerFile}
+                onPick={setVisualizerFile}
+                accept="image/*,video/*"
+              />
+              <ArtPickButton
+                label="canvas"
+                previewUrl={
+                  existingCanvas ? withMediaAccess(existingCanvas) : null
+                }
+                file={canvasFile}
+                onPick={setCanvasFile}
+                accept="image/*,video/*"
+              />
             </div>
             <div className="hobbies-collection-editor__name-row">
               <input
@@ -2190,7 +2265,7 @@ function HobbyCollectionEditorModal({
           </div>
           {mediaMode ? (
             <fieldset className="hobbies-collection-editor__fields hobbies-collection-editor__link-targets">
-              <label className="hobbies-collection-editor__media-field">
+              <label className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
                 <span className="hobbies-collection-editor__media-label">
                   Media module
                 </span>
@@ -2207,14 +2282,14 @@ function HobbyCollectionEditorModal({
                   <option value="games">Games</option>
                 </select>
               </label>
-              <div className="hobbies-collection-editor__media-field">
+              <div className="hobbies-collection-editor__media-field hobbies-collection-editor__media-field--inline">
                 <span className="hobbies-collection-editor__media-label">
                   View
                 </span>
                 <div
                   className="hobbies-collection-editor__kind-toggle"
                   role="group"
-                  aria-label="View"
+                  aria-label="Catalog or Gallery view"
                 >
                   <button
                     type="button"
@@ -2233,7 +2308,7 @@ function HobbyCollectionEditorModal({
                 </div>
               </div>
               {nsfwUnlocked ? (
-                <label className="ms-checkbox hobbies-collection-editor__limited-check">
+                <label className="ms-checkbox hobbies-collection-editor__limited-check hobbies-collection-editor__private-check">
                   <input
                     type="checkbox"
                     checked={collectionPrivate}
@@ -2792,6 +2867,7 @@ function HobbyMediaCollectionView({
         <PhysicalCollectionBrowse
           key={`physical-${collection.id}-${ownershipMod}`}
           module={ownershipMod}
+          isAdmin={isAdmin}
           manageApiRef={physicalApiRef}
           belowFilters={mediaIdentity}
           unitNoun={

@@ -251,12 +251,13 @@ def hobbies_folder_art(
 async def hobbies_upload_folder_art(
     name: str = Query(..., min_length=1),
     kind: str = Query(
-        "cover", pattern="^(cover|icon|logo|landscape|banner|portrait)$"
+        "cover",
+        pattern="^(cover|icon|logo|landscape|banner|portrait|visualizer|canvas)$",
     ),
     file: UploadFile = File(...),
     _user: User = Depends(get_current_user),
 ):
-    """Upload Cover/Icon/Logo under Media/Hobbies/{name}/ (creates folder)."""
+    """Upload Cover/Icon/Logo/Visualizer/Canvas under Media/Hobbies/{name}/."""
     title = name.strip()
     if not title:
         raise HTTPException(400, "Name is required")
@@ -657,13 +658,14 @@ async def hobbies_upload_art(
     collection_id: int,
     file: UploadFile = File(...),
     kind: str = Query(
-        "cover", pattern="^(cover|icon|logo|landscape|banner|portrait)$"
+        "cover",
+        pattern="^(cover|icon|logo|landscape|banner|portrait|visualizer|canvas)$",
     ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     nsfw_unlocked: bool = Depends(get_nsfw_unlocked),
 ):
-    """Upload Cover.* / Icon.* / Logo.* under Media/Hobbies/{Collection}/."""
+    """Upload Cover/Icon/Logo/Visualizer/Canvas under Media/Hobbies/{Collection}/."""
     row = _accessible_collection(
         db, user, collection_id, nsfw_unlocked=nsfw_unlocked
     )

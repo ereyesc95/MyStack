@@ -5,7 +5,6 @@ import {
   commitOwnershipImport,
   exportOwnershipXlsx,
   previewOwnershipImport,
-  setLeafOwnership,
   type LeafOwnershipModule,
   type PhysicalOwnershipItem,
 } from "../api";
@@ -20,6 +19,8 @@ import CollectionLayoutPicker, {
 } from "./CollectionLayoutPicker";
 import ExpandableFilterSearch from "./ExpandableFilterSearch";
 import { IconImport } from "./MenuIcons";
+import PhysicalCollectionModal from "./PhysicalCollectionModal";
+import { HoverBubble } from "./music/collectionHover";
 
 export type PhysicalCollectionBrowseApi = {
   importExcel: () => void;
@@ -40,6 +41,7 @@ type Props = {
   module: LeafOwnershipModule;
   unitNoun?: string;
   showSigned?: boolean;
+  isAdmin?: boolean;
   view?: CollectionLayout;
   onViewChange?: (next: CollectionLayout) => void;
   manageApiRef?: MutableRefObject<PhysicalCollectionBrowseApi | null>;
@@ -107,6 +109,7 @@ export default function PhysicalCollectionBrowse({
   module,
   unitNoun = "item",
   showSigned: _showSigned = false,
+  isAdmin = false,
   view,
   onViewChange,
   manageApiRef,
@@ -127,6 +130,9 @@ export default function PhysicalCollectionBrowse({
   const [localView, setLocalView] = useState<CollectionLayout>("list");
   const [sortCol, setSortCol] = useState<SortCol>("franchise");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [editingItem, setEditingItem] = useState<PhysicalOwnershipItem | null>(
+    null
+  );
   const [importPreview, setImportPreview] = useState<{
     counts: Record<string, number>;
     rows: Record<string, unknown>[];
@@ -188,6 +194,10 @@ export default function PhysicalCollectionBrowse({
             it.title,
             it.franchise,
             it.year,
+            it.platform,
+            it.edition,
+            it.format,
+            it.notes,
             it.folder_path,
             ...(it.genres || []),
             ...itemAutographs(it),
@@ -263,24 +273,6 @@ export default function PhysicalCollectionBrowse({
       setError(e instanceof Error ? e.message : "Import failed");
     } finally {
       setBusy(null);
-    }
-  };
-
-  const clearOwned = async (item: PhysicalOwnershipItem) => {
-    if (!item.folder_path) return;
-    try {
-      await setLeafOwnership({
-        module,
-        folder_path: item.folder_path,
-        leaf_id: item.leaf_id,
-        owned: false,
-        signed: false,
-      });
-      window.dispatchEvent(
-        new CustomEvent("leaf-ownership-changed", { detail: { module } })
-      );
-    } catch {
-      /* ignore */
     }
   };
 
@@ -402,6 +394,18 @@ export default function PhysicalCollectionBrowse({
                   }
                 }}
               >
+                <button
+                  type="button"
+                  className="physical-collection-browse__card-edit"
+                  title="Edit in my collection"
+                  aria-label={`Edit ${title} in collection`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingItem(it);
+                  }}
+                >
+                  ✎
+                </button>
                 <span className="media-release-card__cover">
                   {artUrl ? (
                     <img
@@ -518,16 +522,34 @@ export default function PhysicalCollectionBrowse({
                     </td>
                     <td>{it.year || "—"}</td>
                     <td>
-                      <PillList items={autographs} />
+                      <HoverBubble
+                        content={
+                          it.autograph_images && it.autograph_images.length > 0 ? (
+                            <div className="collection-hover__photos">
+                              {it.autograph_images.map((a) =>
+                                a.url ? (
+                                  <img
+                                    key={a.folder_path || a.label}
+                                    src={withMediaAccess(a.url)}
+                                    alt={a.label}
+                                  />
+                                ) : null
+                              )}
+                            </div>
+                          ) : null
+                        }
+                      >
+                        <PillList items={autographs} />
+                      </HoverBubble>
                     </td>
-                    <td>
+                    <td className="collection-table__edit">
                       <button
                         type="button"
-                        className="btn"
-                        title="Remove from Physical"
-                        onClick={() => void clearOwned(it)}
+                        className="btn physical-collection-browse__edit-btn"
+                        title="Edit in my collection"
+                        onClick={() => setEditingItem(it)}
                       >
-                        Remove
+                        Edit
                       </button>
                     </td>
                   </tr>
@@ -537,6 +559,18 @@ export default function PhysicalCollectionBrowse({
           </table>
         </div>
       )}
+
+      {editingItem ? (
+        <PhysicalCollectionModal
+          open
+          module={module}
+          item={editingItem}
+          unitNoun={unitNoun}
+          isAdmin={isAdmin}
+          onClose={() => setEditingItem(null)}
+          onSaved={() => void reload(true)}
+        />
+      ) : null}
     </div>
   );
 }

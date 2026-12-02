@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,7 +26,6 @@ import {
   subscribeGlobalMusic,
   type GlobalMusicTrack,
 } from "../../globalMusicPlayer";
-import BillboardText from "../BillboardText";
 import { IconLyrics, IconVisualizer } from "../MenuIcons";
 import { isVideoMediaUrl } from "../../isVideoMediaUrl";
 import { preloadImages } from "../../preloadMedia";
@@ -44,6 +44,95 @@ const STILL_CROSSFADE_MS = 15_000;
 const OVERLAY_FADE_MS = 340;
 const SWIPE_MIN_PX = 56;
 const MAX_STILLS = 2;
+
+/** Portrait chrome: shrink a bit first, then billboard-scroll if still too long. */
+function VizFitText({
+  text,
+  className = "",
+  minScale = 0.78,
+}: {
+  text: string;
+  className?: string;
+  minScale?: number;
+}) {
+  const complete = (text || "").trim();
+  const clipRef = useRef<HTMLSpanElement>(null);
+  const innerRef = useRef<HTMLSpanElement>(null);
+  const [fontPx, setFontPx] = useState<number | null>(null);
+  const [scrolls, setScrolls] = useState(false);
+  const [scrollEnd, setScrollEnd] = useState("0px");
+  const [scrollDuration, setScrollDuration] = useState("6s");
+
+  useLayoutEffect(() => {
+    const clip = clipRef.current;
+    const inner = innerRef.current;
+    if (!clip || !inner || !complete) {
+      setFontPx(null);
+      setScrolls(false);
+      return;
+    }
+
+    const measure = () => {
+      inner.style.fontSize = "";
+      inner.style.transform = "";
+      inner.style.whiteSpace = "nowrap";
+      void inner.offsetWidth;
+      const basePx = parseFloat(getComputedStyle(inner).fontSize) || 14;
+      let overflow = Math.max(0, inner.scrollWidth - clip.clientWidth);
+      let nextPx = basePx;
+      if (overflow > 1 && clip.clientWidth > 0) {
+        const scale = Math.max(
+          minScale,
+          Math.min(1, (clip.clientWidth - 2) / inner.scrollWidth)
+        );
+        nextPx = Math.max(8, basePx * scale);
+        inner.style.fontSize = `${nextPx}px`;
+        void inner.offsetWidth;
+        overflow = Math.max(0, inner.scrollWidth - clip.clientWidth);
+      }
+      setFontPx(nextPx === basePx ? null : nextPx);
+      const needsScroll = overflow > 1;
+      setScrolls(needsScroll);
+      setScrollEnd(needsScroll ? `-${overflow}px` : "0px");
+      // Pause-heavy billboard pacing (longer hold via duration).
+      setScrollDuration(`${Math.max(6, 4 + overflow / 24)}s`);
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(clip);
+    return () => ro.disconnect();
+  }, [complete, minScale]);
+
+  return (
+    <span
+      className={`music-visualizer__fit-text ${className}${
+        scrolls ? " is-scroll" : ""
+      }`}
+      title={scrolls ? complete : undefined}
+    >
+      <span className="music-visualizer__fit-text-clip" ref={clipRef}>
+        <span
+          className="music-visualizer__fit-text-inner"
+          ref={innerRef}
+          style={
+            {
+              ...(fontPx != null ? { fontSize: `${fontPx}px` } : null),
+              ...(scrolls
+                ? {
+                    "--scroll-end": scrollEnd,
+                    "--scroll-duration": scrollDuration,
+                  }
+                : null),
+            } as CSSProperties
+          }
+        >
+          {complete}
+        </span>
+      </span>
+    </span>
+  );
+}
 
 type LrcLine = { time: number; text: string };
 
@@ -104,12 +193,15 @@ function unshoutAlbumTitle(raw: string): string {
 
 function galleryExactStem(
   gallery: { title?: string; url?: string }[] | undefined,
-  stem: string
+  stem: string,
+  opts?: { allowVideo?: boolean }
 ): string | null {
+  const allowVideo = Boolean(opts?.allowVideo);
   const want = stem.toLowerCase();
   for (const g of gallery || []) {
     const title = (g.title || "").trim().toLowerCase();
-    if (title === want && g.url && isStillImageUrl(g.url)) return g.url;
+    if (title !== want || !g.url) continue;
+    if (allowVideo || isStillImageUrl(g.url)) return g.url;
   }
   return null;
 }
@@ -230,6 +322,8 @@ export default function VisualizerOverlay() {
   const cur = snap.current;
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const chromeInnerRef = useRef<HTMLDivElement>(null);
+  const coverAnimRef = useRef<HTMLVideoElement | null>(null);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([null, null]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   audioRef.current = getGlobalMusicAudioElement();
@@ -533,6 +627,21 @@ export default function VisualizerOverlay() {
     };
   }, [open, art, portrait, stills, swapBg, cur?.coverUrl]);
 
+  // Only the active background video should decode — pause the idle slot.
+  useEffect(() => {
+    if (!open) return;
+    for (let i = 0; i < videoRefs.current.length; i++) {
+      const v = videoRefs.current[i];
+      if (!v) continue;
+      const layer = slots[i];
+      if (i === activeSlot && layer?.kind === "video" && !document.hidden) {
+        void v.play().catch(() => {});
+      } else {
+        v.pause();
+      }
+    }
+  }, [open, activeSlot, slots]);
+
   // Pause visualizer video when tab is hidden (not window blur).
   useEffect(() => {
     if (!open) return;
@@ -541,13 +650,20 @@ export default function VisualizerOverlay() {
       if (!active) return;
       if (document.hidden) {
         for (const v of videoRefs.current) v?.pause();
-      } else if (slotsRef.current[activeSlotRef.current]?.kind === "video") {
-        void active.play().catch(() => {});
+        coverAnimRef.current?.pause();
+      } else {
+        if (slotsRef.current[activeSlotRef.current]?.kind === "video") {
+          void active.play().catch(() => {});
+        }
+        if (chromeVisible && coverAnimRef.current) {
+          coverAnimRef.current.muted = true;
+          void coverAnimRef.current.play().catch(() => {});
+        }
       }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [open]);
+  }, [open, chromeVisible]);
 
   // Tear down pending swaps when overlay closes.
   useEffect(() => {
@@ -654,7 +770,9 @@ export default function VisualizerOverlay() {
       ? Math.min(100, Math.max(0, (snap.progress / snap.duration) * 100))
       : 0;
 
-  const galleryAnim = galleryExactStem(gallery, "Cover - Animation");
+  const galleryAnim = galleryExactStem(gallery, "Cover - Animation", {
+    allowVideo: true,
+  });
   const coverSrc =
     (art?.cover_animation_url &&
     (isStillImageUrl(art.cover_animation_url) ||
@@ -720,6 +838,39 @@ export default function VisualizerOverlay() {
     plainScrollRef.current.scrollTop = y;
   }, [plainLyricsOpen, cur?.path]);
 
+  // Portrait: measure chrome stack so docked lyrics can lift above it.
+  useEffect(() => {
+    if (!open || !portrait) return;
+    const inner = chromeInnerRef.current;
+    const root = rootRef.current;
+    if (!inner || !root) return;
+    const apply = () => {
+      const h = Math.ceil(inner.getBoundingClientRect().height);
+      root.style.setProperty(
+        "--viz-chrome-lift",
+        `${Math.max(h + 10, 120)}px`
+      );
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [open, portrait, chromeVisible, syncedLyricsOpen]);
+
+  // Pause mini cover-animation while chrome is hidden (saves a decoder); resume when shown.
+  useEffect(() => {
+    if (!coverIsVideo) return;
+    const v = coverAnimRef.current;
+    if (!v) return;
+    if (chromeVisible && open && !document.hidden) {
+      v.muted = true;
+      const p = v.play();
+      if (p) void p.catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [chromeVisible, open, coverSrc, coverIsVideo]);
+
   if (!overlayMounted || !cur) return null;
 
   const hasPlain = Boolean(lyrics && !syncedLyrics);
@@ -743,6 +894,28 @@ export default function VisualizerOverlay() {
     }
     bumpChrome();
   };
+
+  const syncedLines = syncedWindow ? (
+    <>
+      {syncedWindow.prev ? (
+        <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+          {syncedWindow.prev}
+        </p>
+      ) : (
+        <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+      )}
+      <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
+        {syncedWindow.active}
+      </p>
+      {syncedWindow.next ? (
+        <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
+          {syncedWindow.next}
+        </p>
+      ) : (
+        <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
+      )}
+    </>
+  ) : null;
 
   return createPortal(
       <div
@@ -805,6 +978,8 @@ export default function VisualizerOverlay() {
                     loop
                     muted
                     playsInline
+                    preload={isActive ? "auto" : "metadata"}
+                    disableRemotePlayback
                     onError={onVideoError}
                   />
                 ) : null}
@@ -817,23 +992,18 @@ export default function VisualizerOverlay() {
 
         {showSynced && !portrait ? (
           <div className="music-visualizer__synced" aria-live="polite">
-            {syncedWindow!.prev ? (
-              <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                {syncedWindow!.prev}
-              </p>
-            ) : (
-              <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-            )}
-            <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
-              {syncedWindow!.active}
-            </p>
-            {syncedWindow!.next ? (
-              <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                {syncedWindow!.next}
-              </p>
-            ) : (
-              <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-            )}
+            {syncedLines}
+          </div>
+        ) : null}
+
+        {portrait && showSynced ? (
+          <div
+            className={`music-visualizer__synced music-visualizer__synced--dock${
+              chromeVisible ? " is-raised" : " is-lowered"
+            }`}
+            aria-live="polite"
+          >
+            {syncedLines}
           </div>
         ) : null}
 
@@ -889,32 +1059,7 @@ export default function VisualizerOverlay() {
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="music-visualizer__chrome-dim" aria-hidden />
-          <div className="music-visualizer__chrome-inner">
-            {portrait && showSynced ? (
-              <div
-                className="music-visualizer__synced music-visualizer__synced--in-chrome"
-                aria-live="polite"
-              >
-                {syncedWindow!.prev ? (
-                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                    {syncedWindow!.prev}
-                  </p>
-                ) : (
-                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-                )}
-                <p className="music-visualizer__synced-line music-visualizer__synced-line--active">
-                  {syncedWindow!.active}
-                </p>
-                {syncedWindow!.next ? (
-                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near">
-                    {syncedWindow!.next}
-                  </p>
-                ) : (
-                  <p className="music-visualizer__synced-line music-visualizer__synced-line--near" />
-                )}
-              </div>
-            ) : null}
-
+          <div className="music-visualizer__chrome-inner" ref={chromeInnerRef}>
             <div className="music-visualizer__meta-row">
               <div className="music-visualizer__meta">
                 <div
@@ -925,12 +1070,21 @@ export default function VisualizerOverlay() {
                   {coverSrc ? (
                     coverIsVideo ? (
                       <video
+                        ref={coverAnimRef}
                         className="music-visualizer__cover"
                         src={coverSrc}
                         autoPlay
                         loop
                         muted
                         playsInline
+                        preload="auto"
+                        disableRemotePlayback
+                        onLoadedData={(e) => {
+                          if (!chromeVisible) return;
+                          const v = e.currentTarget;
+                          v.muted = true;
+                          void v.play().catch(() => {});
+                        }}
                       />
                     ) : (
                       <img
@@ -953,7 +1107,15 @@ export default function VisualizerOverlay() {
                   ) : null}
                 </div>
                 <div className="music-visualizer__text">
-                  <p className="music-visualizer__title">{displayTitle}</p>
+                  {portrait ? (
+                    <VizFitText
+                      text={displayTitle}
+                      className="music-visualizer__title"
+                      minScale={0.72}
+                    />
+                  ) : (
+                    <p className="music-visualizer__title">{displayTitle}</p>
+                  )}
                   <div className="music-visualizer__artist">
                     {(() => {
                       const icon =
@@ -986,6 +1148,12 @@ export default function VisualizerOverlay() {
                               alt={label}
                               draggable={false}
                             />
+                          ) : portrait ? (
+                            <VizFitText
+                              text={label}
+                              className="music-visualizer__artist-label"
+                              minScale={0.78}
+                            />
                           ) : (
                             <span>{label}</span>
                           )}
@@ -1003,9 +1171,10 @@ export default function VisualizerOverlay() {
                           draggable={false}
                         />
                       ) : portrait ? (
-                        <BillboardText
-                          short={albumTitleDisplay}
+                        <VizFitText
+                          text={albumTitleDisplay}
                           className="music-visualizer__album-title"
+                          minScale={0.78}
                         />
                       ) : (
                         <span className="music-visualizer__album-title">

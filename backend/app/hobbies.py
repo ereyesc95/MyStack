@@ -623,6 +623,10 @@ def _collection_art_bundle(row: HobbyCollection) -> dict[str, str | None]:
         "portrait_url": _pick_art(
             by_name, by_label, by_preset, key="portrait_url", fallback=cover
         ),
+        "visualizer_url": _pick_art(
+            by_name, by_label, by_preset, key="visualizer_url"
+        ),
+        "canvas_url": _pick_art(by_name, by_label, by_preset, key="canvas_url"),
     }
 
 
@@ -1088,6 +1092,8 @@ def serialize_collection(
         "landscape_url": art.get("landscape_url"),
         "banner_url": art.get("banner_url"),
         "portrait_url": art.get("portrait_url"),
+        "visualizer_url": art.get("visualizer_url"),
+        "canvas_url": art.get("canvas_url"),
         "icon_path": row.hbc_icon_path,
         "private": collection_is_private(row),
         "item_count": item_count if not portal else item_count,
@@ -2028,6 +2034,8 @@ def folder_art_payload(name: str) -> dict:
             "landscape_url": None,
             "banner_url": None,
             "portrait_url": None,
+            "visualizer_url": None,
+            "canvas_url": None,
         }
     )
     cover = arts.get("cover_url")
@@ -2039,6 +2047,8 @@ def folder_art_payload(name: str) -> dict:
         "landscape_url": arts.get("landscape_url") or cover,
         "banner_url": arts.get("banner_url") or cover,
         "portrait_url": arts.get("portrait_url") or cover,
+        "visualizer_url": arts.get("visualizer_url"),
+        "canvas_url": arts.get("canvas_url"),
         "icon_url": cover or arts.get("icon_url") or arts.get("logo_url"),
     }
 

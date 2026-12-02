@@ -2256,10 +2256,12 @@ export default function ReleasePage({
     releaseTitle: data?.title ?? cachedTracklist?.title ?? "",
   };
 
+  /** Banner (mobile portrait tracklist): viz lives on the more-info row, not floating over the dock. */
+  const bannerVizOnMoreInfo = bannerLayout && globalMusic.hasTrack;
   const panelTools =
-    canRevealPanelBg || globalMusic.hasTrack ? (
+    canRevealPanelBg || (globalMusic.hasTrack && !bannerVizOnMoreInfo) ? (
       <div className="release-page__panel-tools">
-        {globalMusic.hasTrack ? (
+        {globalMusic.hasTrack && !bannerVizOnMoreInfo ? (
           <button
             type="button"
             className={`release-page__panel-viz${
@@ -2561,20 +2563,43 @@ export default function ReleasePage({
       ) : null}
 
       {bannerLayout ? (
-        <button
-          type="button"
-          className={`release-page__more-info${moreInfoOpen ? " is-open" : ""}${
-            showTrackPanel && trackPanelMeta
-              ? " release-page__more-info--track"
-              : " release-page__more-info--release"
-          }`}
-          onClick={() => setMoreInfoOpen((o) => !o)}
-          aria-expanded={moreInfoOpen}
-        >
-          {showTrackPanel && trackPanelMeta
-            ? trackPanelMeta.mainTitle
-            : data.title}
-        </button>
+        <div className="release-page__more-info-row">
+          <button
+            type="button"
+            className={`release-page__more-info${moreInfoOpen ? " is-open" : ""}${
+              showTrackPanel && trackPanelMeta
+                ? " release-page__more-info--track"
+                : " release-page__more-info--release"
+            }`}
+            onClick={() => setMoreInfoOpen((o) => !o)}
+            aria-expanded={moreInfoOpen}
+          >
+            <span className="release-page__more-info-label">
+              {showTrackPanel && trackPanelMeta
+                ? trackPanelMeta.mainTitle
+                : data.title}
+            </span>
+          </button>
+          {bannerVizOnMoreInfo ? (
+            <button
+              type="button"
+              className={`release-page__panel-viz release-page__panel-viz--more-info${
+                globalMusic.visualizerOpen ? " is-active" : ""
+              }`}
+              aria-label={
+                globalMusic.visualizerOpen ? "Exit visualizer" : "Visualizer"
+              }
+              aria-pressed={globalMusic.visualizerOpen}
+              title="Visualizer"
+              onClick={(e) => {
+                e.stopPropagation();
+                globalMusicToggleVisualizer();
+              }}
+            >
+              <IconVisualizer className="release-page__panel-viz-icon" />
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <MsDisclosure open={!bannerLayout || moreInfoOpen}>

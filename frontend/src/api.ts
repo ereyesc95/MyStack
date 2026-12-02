@@ -2953,17 +2953,63 @@ export async function fetchLeafOwnershipSummary(): Promise<{
   return request(`${API}/media/ownership/summary`);
 }
 
+export type PhysicalArtworkEntry = {
+  label: string;
+  canonical?: string | null;
+  source?: string | null;
+  url?: string | null;
+  folder_path?: string | null;
+  subsection?: string | null;
+};
+
 export type PhysicalOwnershipItem = LeafOwnershipItem & {
   title?: string | null;
   year?: string | null;
+  date_iso?: string | null;
   franchise?: string | null;
   franchise_id?: string | null;
+  platform?: string | null;
+  edition?: string | null;
+  format?: string | null;
+  notes?: string | null;
   subtitle?: string | null;
   cover_url?: string | null;
   banner_url?: string | null;
   logo_url?: string | null;
   genres?: string[];
   autographs?: string[];
+  autograph_images?: PhysicalArtworkEntry[];
+  local?: boolean;
+};
+
+export type PhysicalOwnershipDetail = PhysicalOwnershipItem & {
+  artwork?: Record<string, PhysicalArtworkEntry[]>;
+  local_autographs?: string[];
+  local_title?: string | null;
+  local_franchise?: string | null;
+  local_year?: string | null;
+  local_genres?: string[];
+  local_platform?: string | null;
+  total_images?: number;
+};
+
+export type PhysicalOwnershipSyncResult = {
+  module: string;
+  folder_path: string;
+  local: boolean;
+  title?: string | null;
+  franchise?: string | null;
+  year?: string | null;
+  date_iso?: string | null;
+  platform?: string | null;
+  genres?: string[];
+  autographs?: string[];
+  autograph_images?: PhysicalArtworkEntry[];
+  artwork?: Record<string, PhysicalArtworkEntry[]>;
+  cover_url?: string | null;
+  banner_url?: string | null;
+  logo_url?: string | null;
+  total_images?: number;
 };
 
 export async function fetchLeafOwnership(
@@ -3048,12 +3094,44 @@ export async function fetchLeafOwnershipStatus(
   return request(`${API}/media/ownership/status?${q}`);
 }
 
+export async function fetchPhysicalOwnershipDetail(
+  module: LeafOwnershipModule,
+  folderPath: string
+): Promise<PhysicalOwnershipDetail> {
+  const q = new URLSearchParams({
+    module,
+    folder_path: folderPath,
+  });
+  return request(`${API}/media/ownership/item?${q}`);
+}
+
+export async function syncPhysicalOwnershipLocal(
+  module: LeafOwnershipModule,
+  folderPath: string,
+  leafId?: string | null
+): Promise<PhysicalOwnershipSyncResult> {
+  const q = new URLSearchParams({
+    module,
+    folder_path: folderPath,
+  });
+  if (leafId) q.set("leaf_id", leafId);
+  return request(`${API}/media/ownership/sync?${q}`);
+}
+
 export async function setLeafOwnership(body: {
   module: LeafOwnershipModule;
   folder_path: string;
   leaf_id?: string | null;
   owned?: boolean;
   signed?: boolean;
+  title?: string | null;
+  franchise?: string | null;
+  year?: string | null;
+  edition?: string | null;
+  format?: string | null;
+  genres?: string[] | null;
+  autographs?: string[] | null;
+  notes?: string | null;
 }): Promise<LeafOwnershipStatus> {
   return request(`${API}/media/ownership`, {
     method: "PUT",
@@ -5208,6 +5286,8 @@ export type HobbyCollection = {
   landscape_url?: string | null;
   banner_url?: string | null;
   portrait_url?: string | null;
+  visualizer_url?: string | null;
+  canvas_url?: string | null;
   /** Relative asset path when a cover was uploaded; null/absent = none. */
   icon_path?: string | null;
   item_count: number;
@@ -5250,6 +5330,8 @@ export type HobbyFolderArt = {
   landscape_url?: string | null;
   banner_url?: string | null;
   portrait_url?: string | null;
+  visualizer_url?: string | null;
+  canvas_url?: string | null;
 };
 
 export type HobbyArtKind =
@@ -5258,7 +5340,9 @@ export type HobbyArtKind =
   | "logo"
   | "landscape"
   | "banner"
-  | "portrait";
+  | "portrait"
+  | "visualizer"
+  | "canvas";
 
 export type HobbyItem = {
   id: number;
@@ -5327,6 +5411,8 @@ export async function createHobbyCustomCollection(body: {
   landscape?: File | null;
   banner?: File | null;
   portrait?: File | null;
+  visualizer?: File | null;
+  canvas?: File | null;
   linked?: boolean;
   link_module?: string | null;
   link_tab?: string | null;
@@ -5400,6 +5486,16 @@ export async function createHobbyCustomCollection(body: {
   }
   if (body.portrait) {
     saved = await uploadHobbyCollectionArt(saved.id, body.portrait, "portrait");
+  }
+  if (body.visualizer) {
+    saved = await uploadHobbyCollectionArt(
+      saved.id,
+      body.visualizer,
+      "visualizer"
+    );
+  }
+  if (body.canvas) {
+    saved = await uploadHobbyCollectionArt(saved.id, body.canvas, "canvas");
   }
   return saved;
 }

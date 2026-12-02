@@ -16,6 +16,10 @@ HEADERS = (
     "OWNED",
     "SIGNED",
     "LEAF ID",
+    "EDITION",
+    "FORMAT",
+    "AUTOGRAPHS",
+    "NOTES",
 )
 
 
@@ -55,6 +59,10 @@ def export_ownership_xlsx(db: Session, user_id: int, module: str) -> bytes:
                 _yn(it.get("owned")),
                 _yn(it.get("signed")),
                 it.get("leaf_id") or "",
+                it.get("edition") or "",
+                it.get("format") or "",
+                ", ".join(it.get("autographs") or []),
+                it.get("notes") or "",
             ]
         )
     buf = io.BytesIO()
@@ -115,6 +123,15 @@ def preview_import(db: Session, user_id: int, module: str, file: BinaryIO) -> di
         status = get_status(db, user_id=user_id, module=mod, folder_path=folder)
         action = "update" if (status.get("owned") or status.get("signed")) else "add"
         counts[action] = int(counts.get(action) or 0) + 1
+        edition_raw = cell(raw, "EDITION", "edition")
+        format_raw = cell(raw, "FORMAT", "format")
+        autographs_raw = cell(raw, "AUTOGRAPHS", "autographs")
+        notes_raw = cell(raw, "NOTES", "notes")
+        autographs_list = (
+            [p.strip() for p in str(autographs_raw).split(",") if p.strip()]
+            if autographs_raw is not None and str(autographs_raw).strip()
+            else None
+        )
         preview_rows.append(
             {
                 "action": action,
@@ -126,6 +143,10 @@ def preview_import(db: Session, user_id: int, module: str, file: BinaryIO) -> di
                 "title": cell(raw, "TITLE", "title"),
                 "franchise": cell(raw, "FRANCHISE", "franchise"),
                 "year": cell(raw, "YEAR", "year"),
+                "edition": str(edition_raw).strip() if edition_raw is not None and str(edition_raw).strip() else None,
+                "format": str(format_raw).strip() if format_raw is not None and str(format_raw).strip() else None,
+                "autographs": autographs_list,
+                "notes": str(notes_raw).strip() if notes_raw is not None and str(notes_raw).strip() else None,
             }
         )
     return {
@@ -137,7 +158,7 @@ def preview_import(db: Session, user_id: int, module: str, file: BinaryIO) -> di
 
 
 def commit_import(db: Session, user_id: int, module: str, rows: list[dict]) -> dict:
-    from app.leaf_ownership import normalize_module, upsert
+    from app.leaf_ownership import UNSET, normalize_module, upsert
     from app.media_collections import ensure_module_physical_collection
 
     mod = normalize_module(module)
@@ -163,6 +184,10 @@ def commit_import(db: Session, user_id: int, module: str, rows: list[dict]) -> d
                 leaf_id=row.get("leaf_id"),
                 owned=bool(row.get("owned", True)),
                 signed=bool(row.get("signed", False)),
+                edition=row.get("edition") if row.get("edition") is not None else UNSET,
+                format=row.get("format") if row.get("format") is not None else UNSET,
+                autographs=row.get("autographs") if row.get("autographs") is not None else UNSET,
+                notes=row.get("notes") if row.get("notes") is not None else UNSET,
             )
         except ValueError:
             continue

@@ -1631,6 +1631,7 @@ export default function MoviesModule({
         <PhysicalCollectionBrowse
           module="movies"
           unitNoun="film"
+          isAdmin={isAdmin}
           view={collectionView}
           onViewChange={setCollectionViewPersisted}
           manageApiRef={physicalManageRef}

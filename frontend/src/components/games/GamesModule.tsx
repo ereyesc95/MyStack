@@ -1434,6 +1434,7 @@ export default function GamesModule({
         <PhysicalCollectionBrowse
           module="games"
           unitNoun="game"
+          isAdmin={isAdmin}
           manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const path = item.folder_path;

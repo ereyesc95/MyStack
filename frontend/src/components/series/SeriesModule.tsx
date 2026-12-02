@@ -1557,6 +1557,7 @@ export default function SeriesModule({
         <PhysicalCollectionBrowse
           module="series"
           unitNoun="show"
+          isAdmin={isAdmin}
           manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const franchise =

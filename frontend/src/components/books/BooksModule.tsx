@@ -1484,6 +1484,7 @@ export default function BooksModule({
           module="books"
           unitNoun="book"
           showSigned
+          isAdmin={isAdmin}
           manageApiRef={physicalManageRef}
           onOpenItem={(item) => {
             const path = item.folder_path;

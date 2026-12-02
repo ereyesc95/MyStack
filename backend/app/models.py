@@ -1018,6 +1018,14 @@ class LeafOwnership(Base):
     lfo_leaf_id: Mapped[str | None] = mapped_column("lfoLeafID", String(64))
     lfo_owned: Mapped[int] = mapped_column("lfoOwned", Integer, default=0)
     lfo_signed: Mapped[int] = mapped_column("lfoSigned", Integer, default=0)
+    lfo_title: Mapped[str | None] = mapped_column("lfoTitle", Text)
+    lfo_franchise: Mapped[str | None] = mapped_column("lfoFranchise", Text)
+    lfo_year: Mapped[str | None] = mapped_column("lfoYear", String(16))
+    lfo_edition: Mapped[str | None] = mapped_column("lfoEdition", Text)
+    lfo_format: Mapped[str | None] = mapped_column("lfoFormat", Text)
+    lfo_genres_json: Mapped[str | None] = mapped_column("lfoGenresJson", Text)
+    lfo_autographs_json: Mapped[str | None] = mapped_column("lfoAutographsJson", Text)
+    lfo_notes: Mapped[str | None] = mapped_column("lfoNotes", Text)
     lfo_updated_at: Mapped[str | None] = mapped_column("lfoUpdatedAt", Text)
 
 
