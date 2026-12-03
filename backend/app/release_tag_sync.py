@@ -241,6 +241,38 @@ def _resolve_cover_path(cover_override: str | None, track_dir: Path) -> Path | N
     return _find_cover_front_path(track_dir)
 
 
+# Related sections (B-sides / Demos / Remixes / Acoustic / Live) are not real
+# editions: never list their tracks or offer cover pickers for them.
+_NON_EDITION_KINDS = frozenset({"bside", "bonus", "demos", "remixes", "acoustic", "live"})
+_NON_EDITION_LABELS = frozenset(
+    {
+        "demos",
+        "remixes",
+        "acoustic",
+        "live",
+        "b-sides",
+        "bsides",
+        "b sides",
+        "bonus",
+        "bonus tracks",
+    }
+)
+
+
+def _is_writable_edition(edition: dict) -> bool:
+    kind = (edition.get("kind") or "edition").strip().casefold()
+    if kind in _NON_EDITION_KINDS:
+        return False
+    label = (edition.get("label") or "").strip().casefold()
+    if label in _NON_EDITION_LABELS:
+        return False
+    # Typed sections sometimes surface with kind=edition but a fixed label.
+    core = _edition_label_core(edition.get("label") or "").strip().casefold()
+    if core in _NON_EDITION_LABELS:
+        return False
+    return True
+
+
 def _track_eligible_for_file_tags(track: dict) -> bool:
     if track.get("is_link"):
         return False
@@ -257,6 +289,8 @@ def _release_cover_locations(
 ) -> tuple[Path | None, Path | None]:
     """Return (Cover - Front file, [Artwork] folder) from first local track."""
     for edition in tracklist.get("editions") or []:
+        if not _is_writable_edition(edition):
+            continue
         for group in edition.get("groups") or []:
             for track in group.get("tracks") or []:
                 if not _track_eligible_for_file_tags(track):
@@ -565,7 +599,7 @@ def _edition_artwork_for_edition(
     if not want:
         return None, None
     for edition in tracklist.get("editions") or []:
-        if edition.get("kind") == "bside":
+        if not _is_writable_edition(edition):
             continue
         if (edition.get("id") or "").strip() != want:
             continue
@@ -597,7 +631,7 @@ def _collect_edition_covers(
     seen: set[str] = set()
     out: list[dict] = []
     for edition in tracklist.get("editions") or []:
-        if edition.get("kind") == "bside":
+        if not _is_writable_edition(edition):
             continue
         edition_id = (edition.get("id") or "").strip()
         if not edition_id or edition_id in seen:
@@ -708,7 +742,7 @@ def _collect_track_rows(
 
     rows: list[dict] = []
     for edition in tracklist.get("editions") or []:
-        if edition.get("kind") == "bside":
+        if not _is_writable_edition(edition):
             continue
         edition_id = (edition.get("id") or "").strip()
         edition_date = edition.get("date_iso") or release_date
@@ -1207,6 +1241,22 @@ def sync_release_file_tags(
     for item in work_items:
         play_path = (item.get("play_path") or "").strip()
         default = default_by_path.get(play_path, {})
+        if not dry_run and not default:
+            # Not part of a real edition (e.g. demo/remix/acoustic/live row).
+            skipped += 1
+            results.append(
+                {
+                    "play_path": play_path,
+                    "edition_id": None,
+                    "file_name": None,
+                    "tags": dict(item.get("tags") or {}),
+                    "writers": item.get("writers"),
+                    "has_lyrics": False,
+                    "status": "skipped",
+                    "message": "Not part of an edition",
+                }
+            )
+            continue
         tags_in = item.get("tags") or {}
         tags = {
             "title": tags_in.get("title") or default.get("tags", {}).get("title"),

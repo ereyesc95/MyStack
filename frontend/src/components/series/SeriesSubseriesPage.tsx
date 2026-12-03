@@ -991,6 +991,8 @@ export default function SeriesSubseriesPage({
     ])
       .then(([hub, leaf]) => {
         if (cancelled) return;
+        // Warm franchise hub tab chrome for the parent page.
+        writeSessionEntry(sessionCacheKey("franchise-quiz", franchiseId), hub);
         const belongsOnHub = hub.catalog;
         setQuizAvailability(belongsOnHub ? null : leaf);
         setQuizAvailabilityReady(true);

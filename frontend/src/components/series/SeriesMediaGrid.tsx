@@ -54,7 +54,7 @@ type Props = {
   cardLayout?: ReleaseCardLayout;
   /** Force square cover cards (audio releases). */
   squareCovers?: boolean;
-  /** Banner left-cover aspect: square (audio) or portrait 2/3 (movies/library/games). */
+  /** Banner left-cover aspect: square (audio) or portrait 9/16 (movies/library/games). */
   coverAspect?: "square" | "portrait";
 };
 

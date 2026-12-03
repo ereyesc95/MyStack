@@ -42,7 +42,7 @@ import {
   type ThemeId,
 } from "../themes";
 import {
-  IconAbout,
+  IconDisc,
   IconAddArtist,
   IconAddLink,
   IconManageArtists,
@@ -66,7 +66,7 @@ import {
   IconExit,
   IconSync,
   IconTheme,
-  IconTrackData,
+  IconAudio,
   IconTrash,
   IconUniverse,
   IconVideo,
@@ -164,10 +164,13 @@ type Props = {
   updateProviderFoldersLabel?: string;
   onFetchLyrics?: () => void;
   onSetLyrics?: () => void;
-  onFetchVideos?: () => void;
   onSetVideo?: () => void;
   onWriteFileTags?: () => void;
   onRefreshTracklist?: () => void;
+  /** Release Edit submenu: add a Single/EP as bonus tracks on this release. */
+  onAddBonusRelease?: () => void;
+  /** Release Edit submenu: attach this Single/EP to an Album/EP/Compilation. */
+  onAttachToRelease?: () => void;
   menuVariant?: "artist" | "release" | "media-item";
   /** Override label for Update movie/series under Edit Data (leaf pages). */
   editDataLabel?: string;
@@ -217,15 +220,16 @@ type Props = {
   embeddedReleaseMenu?: {
     onEditAbout: () => void;
     onAddMember?: () => void;
-    onRefreshMetadata?: () => void;
-    onFetchLyrics?: () => void;
     onSetLyrics?: () => void;
-    onFetchVideos?: () => void;
     onSetVideo?: () => void;
     onWriteFileTags?: () => void;
     onRefreshTracklist?: () => void;
-    refreshIncludeBio?: boolean;
-    onRefreshIncludeBioChange?: (v: boolean) => void;
+    /** Singular release type for the Edit submenu title (Album, Single, …). */
+    releaseTypeLabel?: string;
+    /** Host (Album/EP/Compilation): pick a Single/EP to add as bonus tracks. */
+    onAddBonusRelease?: (() => void) | undefined;
+    /** Flat Single/EP: attach to an Album/EP/Compilation as bonus tracks. */
+    onAttachToRelease?: (() => void) | undefined;
   } | null;
   onRefreshRelatedSimilar?: () => void;
   onRefreshRelatedParticipations?: () => void;
@@ -322,10 +326,11 @@ export default function AppMenu({
   updateProviderFoldersLabel = "Pull missing",
   onFetchLyrics,
   onSetLyrics,
-  onFetchVideos,
   onSetVideo,
   onWriteFileTags,
   onRefreshTracklist,
+  onAddBonusRelease,
+  onAttachToRelease,
   menuVariant = "artist",
   editDataLabel,
   editDataFlat = false,
@@ -634,16 +639,15 @@ export default function AppMenu({
     menuVariant === "release" &&
     (onRefreshTracklist ||
       (isAdmin &&
-        (onFetchLyrics ||
-          onSetLyrics ||
-          onFetchVideos ||
-          onSetVideo ||
-          onWriteFileTags)));
+        (onSetLyrics || onSetVideo || onWriteFileTags)));
 
   const showRefreshData =
     menuVariant !== "media-item" &&
     ((!editDataFlat && onEditAbout) ||
       (menuVariant === "release" && !editDataFlat && onAddMember) ||
+      (menuVariant === "release" &&
+        !editDataFlat &&
+        (onAddBonusRelease || onAttachToRelease)) ||
       onRefreshMetadata ||
       onUpdateProviderFolders ||
       onRescanLibrary ||
@@ -679,9 +683,9 @@ export default function AppMenu({
       ? editDataLabel || "Edit Release"
       : "Refresh data";
   const RefreshMenuIcon =
-    editDataFlat || menuVariant !== "release" ? IconMetadata : IconEditRelease;
-  const aboutLabel = menuVariant === "release" ? "About" : "Edit about";
-  const AboutIcon = menuVariant === "release" ? IconAbout : IconEditProfile;
+    editDataFlat || menuVariant !== "release" ? IconMetadata : IconDisc;
+  const aboutLabel = menuVariant === "release" ? "Metadata" : "Edit about";
+  const AboutIcon = menuVariant === "release" ? IconMetadata : IconEditProfile;
   const updateLeafLabel = editDataLabel || "Update series";
 
   const refreshDataBlock =
@@ -725,6 +729,36 @@ export default function AppMenu({
                 >
                   <IconLineup className="menu-item-icon" />
                   Staff
+                </button>
+              )}
+            {menuVariant === "release" &&
+              isAdmin &&
+              onAddBonusRelease &&
+              !editDataFlat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddBonusRelease();
+                    setOpen(false);
+                  }}
+                >
+                  <IconPlus className="menu-item-icon" />
+                  Add bonus release
+                </button>
+              )}
+            {menuVariant === "release" &&
+              isAdmin &&
+              onAttachToRelease &&
+              !editDataFlat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAttachToRelease();
+                    setOpen(false);
+                  }}
+                >
+                  <IconAddLink className="menu-item-icon" />
+                  Attach to release
                 </button>
               )}
             {onRefreshMetadata ? (
@@ -1078,9 +1112,7 @@ export default function AppMenu({
           )}
           {editDataFlat && embeddedReleaseMenu ? (
             <>
-              {(embeddedReleaseMenu.onFetchLyrics ||
-                embeddedReleaseMenu.onSetLyrics ||
-                embeddedReleaseMenu.onFetchVideos ||
+              {(embeddedReleaseMenu.onSetLyrics ||
                 embeddedReleaseMenu.onSetVideo ||
                 embeddedReleaseMenu.onRefreshTracklist ||
                 embeddedReleaseMenu.onWriteFileTags) && (
@@ -1090,26 +1122,14 @@ export default function AppMenu({
                     className="menu-item-with-sub"
                     onClick={toggleTrackData}
                   >
-                    <IconTrackData className="menu-item-icon" />
-                    Track data
+                    <IconAudio className="menu-item-icon" />
+                    Tracks
                     <span className="menu-chevron">
                       {trackDataOpen ? "▴" : "▾"}
                     </span>
                   </button>
                   {trackDataOpen && (
                     <div className="app-menu-submenu">
-                      {embeddedReleaseMenu.onFetchLyrics && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            embeddedReleaseMenu.onFetchLyrics?.();
-                            setOpen(false);
-                          }}
-                        >
-                          <IconLyrics className="menu-item-icon" />
-                          Fetch lyrics
-                        </button>
-                      )}
                       {embeddedReleaseMenu.onSetLyrics && (
                         <button
                           type="button"
@@ -1119,19 +1139,7 @@ export default function AppMenu({
                           }}
                         >
                           <IconLyrics className="menu-item-icon" />
-                          Set lyrics
-                        </button>
-                      )}
-                      {embeddedReleaseMenu.onFetchVideos && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            embeddedReleaseMenu.onFetchVideos?.();
-                            setOpen(false);
-                          }}
-                        >
-                          <IconVideo className="menu-item-icon" />
-                          Fetch videos
+                          Lyrics
                         </button>
                       )}
                       {embeddedReleaseMenu.onSetVideo && (
@@ -1143,7 +1151,19 @@ export default function AppMenu({
                           }}
                         >
                           <IconVideo className="menu-item-icon" />
-                          Set videos
+                          Videos
+                        </button>
+                      )}
+                      {embeddedReleaseMenu.onWriteFileTags && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            embeddedReleaseMenu.onWriteFileTags?.();
+                            setOpen(false);
+                          }}
+                        >
+                          <IconFileTags className="menu-item-icon" />
+                          Metadata
                         </button>
                       )}
                       {embeddedReleaseMenu.onRefreshTracklist && (
@@ -1156,18 +1176,6 @@ export default function AppMenu({
                         >
                           <IconSync className="menu-item-icon" />
                           Refresh tracklist
-                        </button>
-                      )}
-                      {embeddedReleaseMenu.onWriteFileTags && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            embeddedReleaseMenu.onWriteFileTags?.();
-                            setOpen(false);
-                          }}
-                        >
-                          <IconFileTags className="menu-item-icon" />
-                          Write file tags
                         </button>
                       )}
                     </div>
@@ -1190,8 +1198,8 @@ export default function AppMenu({
                   });
                 }}
               >
-                <IconEditRelease className="menu-item-icon" />
-                Edit Release
+                <IconDisc className="menu-item-icon" />
+                {embeddedReleaseMenu.releaseTypeLabel || "Edit Release"}
                 <span className="menu-chevron">
                   {embeddedEditReleaseOpen ? "▴" : "▾"}
                 </span>
@@ -1205,8 +1213,8 @@ export default function AppMenu({
                       setOpen(false);
                     }}
                   >
-                    <IconAbout className="menu-item-icon" />
-                    About
+                    <IconMetadata className="menu-item-icon" />
+                    Metadata
                   </button>
                   {embeddedReleaseMenu.onAddMember && (
                     <button
@@ -1220,31 +1228,29 @@ export default function AppMenu({
                       Staff
                     </button>
                   )}
-                  {embeddedReleaseMenu.onRefreshMetadata && (
+                  {embeddedReleaseMenu.onAddBonusRelease && (
                     <button
                       type="button"
                       onClick={() => {
-                        embeddedReleaseMenu.onRefreshMetadata?.();
+                        embeddedReleaseMenu.onAddBonusRelease?.();
                         setOpen(false);
                       }}
                     >
-                      <IconDownload className="menu-item-icon" />
-                      Metadata
+                      <IconPlus className="menu-item-icon" />
+                      Add bonus release
                     </button>
                   )}
-                  {embeddedReleaseMenu.onRefreshIncludeBioChange && (
-                    <label className="app-menu-checkbox app-menu-checkbox--sub">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(embeddedReleaseMenu.refreshIncludeBio)}
-                        onChange={(e) =>
-                          embeddedReleaseMenu.onRefreshIncludeBioChange?.(
-                            e.target.checked
-                          )
-                        }
-                      />
-                      Include description
-                    </label>
+                  {embeddedReleaseMenu.onAttachToRelease && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        embeddedReleaseMenu.onAttachToRelease?.();
+                        setOpen(false);
+                      }}
+                    >
+                      <IconAddLink className="menu-item-icon" />
+                      Attach to release
+                    </button>
                   )}
                 </div>
               )}
@@ -1317,24 +1323,12 @@ export default function AppMenu({
                 className="menu-item-with-sub"
                 onClick={toggleTrackData}
               >
-                <IconTrackData className="menu-item-icon" />
-                Track data
+                <IconAudio className="menu-item-icon" />
+                Tracks
                 <span className="menu-chevron">{trackDataOpen ? "▴" : "▾"}</span>
               </button>
               {trackDataOpen && (
                 <div className="app-menu-submenu">
-                  {onFetchLyrics && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onFetchLyrics();
-                        setOpen(false);
-                      }}
-                    >
-                      <IconLyrics className="menu-item-icon" />
-                      Fetch lyrics
-                    </button>
-                  )}
                   {onSetLyrics && (
                     <button
                       type="button"
@@ -1344,19 +1338,7 @@ export default function AppMenu({
                       }}
                     >
                       <IconLyrics className="menu-item-icon" />
-                      Set lyrics
-                    </button>
-                  )}
-                  {onFetchVideos && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onFetchVideos();
-                        setOpen(false);
-                      }}
-                    >
-                      <IconVideo className="menu-item-icon" />
-                      Fetch videos
+                      Lyrics
                     </button>
                   )}
                   {onSetVideo && (
@@ -1368,7 +1350,19 @@ export default function AppMenu({
                       }}
                     >
                       <IconVideo className="menu-item-icon" />
-                      Set videos
+                      Videos
+                    </button>
+                  )}
+                  {onWriteFileTags && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onWriteFileTags();
+                        setOpen(false);
+                      }}
+                    >
+                      <IconFileTags className="menu-item-icon" />
+                      Metadata
                     </button>
                   )}
                   {onRefreshTracklist && (
@@ -1381,18 +1375,6 @@ export default function AppMenu({
                     >
                       <IconSync className="menu-item-icon" />
                       Refresh tracklist
-                    </button>
-                  )}
-                  {onWriteFileTags && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onWriteFileTags();
-                        setOpen(false);
-                      }}
-                    >
-                      <IconFileTags className="menu-item-icon" />
-                      Write file tags
                     </button>
                   )}
                 </div>

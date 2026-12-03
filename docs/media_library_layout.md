@@ -23,12 +23,12 @@ HobbyStack **collections** are profile DB rows; on-disk art lives under `Hobbies
 
 | File | Role |
 |------|------|
-| `Cover.*` | Square hub tile + universal fallback for other orientations; also drives `folder.ico` |
+| `Cover.*` | Square hub tile + universal fallback for other orientations; also drives `folder.ico` (preferred **1440×1440**, 1:1) |
 | `Icon.*` | Collection mark (title + hub hover / Icons layout) |
 | `Logo.*` | Wordmark (replaces title text when set) |
-| `Landscape.*` | Page background when the collection tab is open (blurred/darkened); also landscape hub cards |
-| `Banner.*` | Banner hub card art (falls back to Cover) |
-| `Portrait.*` | Portrait hub card art (falls back to Cover) |
+| `Landscape.*` | Page background when the collection tab is open (blurred/darkened); also landscape hub cards (preferred **2560×1440**, 16:9) |
+| `Banner.*` | Banner hub card art (falls back to Cover; preferred **2560×640**, 4:1) |
+| `Portrait.*` | Portrait hub card art (falls back to Cover; preferred **1440×2560**, 9:16) |
 | `{Item}.*` | Per-item images / PDFs (no collection-name prefix) |
 | `desktop.ini` / `folder.ico` | Explorer customization (module root uses `assets/icons/Hobbies.png`) |
 
@@ -137,6 +137,7 @@ Music/H/HIM/Library/
 
 `[Artwork]/Gallery/`, `[Artwork]/Branding/`, `[Artwork]/Covers/` — see README.
 Release/edition `[Artwork]/Photo - {Banner|Landscape|Portrait|Square}` supply heroes and Promo.
+Preferred source sizes (UI scales to the ratio): **Banner 2560×640** (4:1), **Landscape 2560×1440** (16:9), **Portrait 1440×2560** (9:16), **Square 1440×1440** (1:1). Same targets apply to `Cover - Banner|Landscape|Portrait` and HobbyStack `Banner.*` / `Landscape.*` / `Portrait.*` / `Cover.*`.
 Legacy `Gallery/Logos/` remains readable, but new artist scaffolds use Branding.
 `[Artwork]/Photos` is ignored (hard cut — rename to Gallery on disk).
 

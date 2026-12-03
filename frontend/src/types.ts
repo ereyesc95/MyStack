@@ -1281,6 +1281,8 @@ export type ReleaseTrackItem = {
   from_label?: string | null;
   navigate_release_id?: string | null;
   navigate_band_id?: number | null;
+  /** Bonus-track rows: source release is a flat Single (vs an EP). */
+  source_is_single?: boolean | null;
   source_date_iso?: string | null;
   source_display_date?: string | null;
   cover_url?: string | null;
@@ -1368,6 +1370,7 @@ export type ReleaseEdition = {
   kind?:
     | "edition"
     | "single"
+    | "bonus"
     | "bside"
     | "link"
     | "demos"

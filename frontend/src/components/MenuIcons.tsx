@@ -595,6 +595,18 @@ export function IconTrackData({ className }: IconProps) {
   );
 }
 
+/** Audio waveform bars (Tracks submenu). */
+export function IconAudio({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M3 10h2v4H3v-4zm4-3h2v10H7V7zm4-4h2v18h-2V3zm4 4h2v10h-2V7zm4 3h2v4h-2v-4z"
+      />
+    </svg>
+  );
+}
+
 export function IconLyrics({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" width="18" height="18" aria-hidden>

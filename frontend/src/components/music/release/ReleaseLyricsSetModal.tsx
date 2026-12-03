@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchReleaseTracklist, saveTrackLyrics } from "../../../api";
+import {
+  fetchReleaseLyrics,
+  fetchReleaseTracklist,
+  saveTrackLyrics,
+} from "../../../api";
 import type { ReleaseTrackItem } from "../../../types";
 import { trackDisplayTitle, trackMainTitle } from "./releaseTrackPanelMeta";
 import { invalidateWordCloud } from "../../../wordCloudInvalidation";
 import ModalPortal from "../../ModalPortal";
+import { IconDoc } from "../../MenuIcons";
 
 type Props = {
   bandId: number;
@@ -80,6 +85,51 @@ export default function ReleaseLyricsSetModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchResult, setFetchResult] = useState<string | null>(null);
+
+  async function handleFetchLyrics() {
+    if (fetching) return;
+    setFetching(true);
+    setFetchResult(null);
+    setError(null);
+    try {
+      // Non-forced: the server skips tracks that already have lyrics, so
+      // existing lyrics are never overwritten.
+      const res = await fetchReleaseLyrics(bandId, releaseId, false);
+      if (!res.ok) {
+        setError(res.error || "Lyrics fetch failed");
+        return;
+      }
+      setFetchResult(
+        `Lyrics fetched: ${res.fetched ?? 0} saved · ${res.skipped ?? 0} skipped · ${res.not_found ?? 0} not found`
+      );
+      if ((res.fetched ?? 0) > 0) {
+        onSaved();
+        invalidateWordCloud(bandId);
+      }
+      // Refresh rows so newly fetched tracks show Synced; keep queued files.
+      try {
+        const payload = await fetchReleaseTracklist(bandId, releaseId);
+        setTracks((prev) => {
+          const fresh = uniqueTracksByMainTitle(allTracks(payload.editions));
+          const prevById = new Map(prev.map((t) => [t.id, t]));
+          return fresh.map((t) => {
+            const old = prevById.get(t.id);
+            return old
+              ? { ...t, has_synced_lrc: t.has_synced_lrc || old.has_synced_lrc }
+              : t;
+          });
+        });
+      } catch {
+        /* rows keep their previous state */
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message || "Lyrics fetch failed" : String(e));
+    } finally {
+      setFetching(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +220,7 @@ export default function ReleaseLyricsSetModal({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="artist-word-cloud-modal__head">
-          <h3>Set Synced Lyrics</h3>
+          <h3>Set lyrics</h3>
           <button
             type="button"
             className="artist-word-cloud-modal__close"
@@ -181,18 +231,47 @@ export default function ReleaseLyricsSetModal({
           </button>
         </header>
 
-        <p className="release-lyrics-set-modal__hint muted">
-          Upload one .lrc file per song. Find more synced lyrics{" "}
-          <a
-            href="https://lrclib.net"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="lyrics-source-link"
+        {fetching ? (
+          <p
+            className="release-lyrics-set-modal__hint muted"
+            role="status"
+            aria-live="polite"
           >
-            <strong>here</strong>
-          </a>
-          .
-        </p>
+            Fetching lyrics, please wait.
+          </p>
+        ) : (
+          <>
+            <p className="release-lyrics-set-modal__hint muted">
+              Select one file per song.{" "}
+              <button
+                type="button"
+                className="lyrics-source-link lyrics-source-link--button"
+                disabled={loading || saving}
+                onClick={() => void handleFetchLyrics()}
+              >
+                <strong>Fetch lyrics</strong>
+              </button>{" "}
+              or find more synced lyrics{" "}
+              <a
+                href="https://lrclib.net"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="lyrics-source-link"
+              >
+                <strong>here</strong>
+              </a>
+              .
+            </p>
+            {fetchResult && (
+              <p
+                className="release-lyrics-set-modal__hint release-lyrics-set-modal__result muted"
+                role="status"
+              >
+                {fetchResult}
+              </p>
+            )}
+          </>
+        )}
 
         {error && <p className="error">{error}</p>}
         {loading && <p className="muted">Loading tracks…</p>}
@@ -204,35 +283,44 @@ export default function ReleaseLyricsSetModal({
               return (
                 <li key={track.id} className="release-lyrics-set-modal__item">
                   <div className="release-lyrics-set-modal__row">
-                    <span className="release-lyrics-set-modal__title">
+                    <span
+                      className="release-lyrics-set-modal__title"
+                      title={track.title}
+                    >
                       {track.title}
                     </span>
-                    {track.has_synced_lrc && !queued && (
-                      <span className="lyrics-status-badge lyrics-status-badge--synced">
-                        Synced
-                      </span>
-                    )}
-                    {queued && (
+                    <label
+                      className="release-lyrics-set-modal__file"
+                      title={queued ? queued.fileName : "Choose .lrc file"}
+                    >
+                      <IconDoc className="release-lyrics-set-modal__file-icon" />
+                      <input
+                        type="file"
+                        accept=".lrc,text/plain"
+                        className="release-lyrics-set-modal__file-input"
+                        aria-label={`Choose .lrc file for ${track.title}`}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          void handleFileChange(track, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {queued ? (
                       <span className="lyrics-status-badge lyrics-status-badge--queued">
                         Ready
                       </span>
+                    ) : track.has_synced_lrc ? (
+                      <span className="lyrics-status-badge lyrics-status-badge--synced">
+                        Synced
+                      </span>
+                    ) : (
+                      <span
+                        className="release-lyrics-set-modal__badge-spacer"
+                        aria-hidden
+                      />
                     )}
                   </div>
-                  <label className="release-lyrics-set-modal__file">
-                    <span className="release-lyrics-set-modal__file-label">
-                      {queued ? queued.fileName : "Choose .lrc file"}
-                    </span>
-                    <input
-                      type="file"
-                      accept=".lrc,text/plain"
-                      className="release-lyrics-set-modal__file-input"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        void handleFileChange(track, file);
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
                 </li>
               );
             })}
@@ -243,7 +331,7 @@ export default function ReleaseLyricsSetModal({
           <button
             type="button"
             className="btn"
-            disabled={saving || loading || changedCount === 0}
+            disabled={saving || loading || fetching || changedCount === 0}
             onClick={() => void handleSave()}
           >
             {saving

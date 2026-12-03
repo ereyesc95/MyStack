@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchFilterOptions, patchReleaseOverview } from "../../../api";
+import {
+  fetchFilterOptions,
+  patchReleaseOverview,
+  refreshReleaseMetadata,
+} from "../../../api";
 import type { ReleaseOverview } from "../../../types";
 import ModalPortal from "../../ModalPortal";
 import SearchableDropdown, {
@@ -14,7 +18,13 @@ type Props = {
   data: ReleaseOverview;
   onClose: () => void;
   onSaved: () => void;
+  /** Called after a fetch persisted new provider metadata (page can refresh its overview). */
+  onMetadataFetched?: (overview: ReleaseOverview) => void;
 };
+
+type FetchKind = "metadata" | "description";
+
+const FETCH_WAIT_COPY = "Fetching data/description, please wait.";
 
 export default function ReleaseAboutEditModal({
   bandId,
@@ -22,6 +32,7 @@ export default function ReleaseAboutEditModal({
   data,
   onClose,
   onSaved,
+  onMetadataFetched,
 }: Props) {
   const [description, setDescription] = useState(data.description ?? "");
   const [producer, setProducer] = useState(data.producer ?? "");
@@ -31,6 +42,7 @@ export default function ReleaseAboutEditModal({
   );
   const [genreOptions, setGenreOptions] = useState<DropdownOption[]>([]);
   const [saving, setSaving] = useState(false);
+  const [fetching, setFetching] = useState<FetchKind | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,7 +59,7 @@ export default function ReleaseAboutEditModal({
               .filter((s) => s.name)
               .map((s) => ({
                 value: String(s.id),
-                label: s.name,
+                label: s.name ?? "",
                 group: g.genre,
               }))
           )
@@ -84,6 +96,57 @@ export default function ReleaseAboutEditModal({
     );
   }
 
+  /** Fill-empty-only merge: never overwrites what the user already has in the modal. */
+  async function handleFetch(kind: FetchKind) {
+    if (fetching || saving) return;
+    setFetching(kind);
+    setError(null);
+    try {
+      const res = await refreshReleaseMetadata(
+        bandId,
+        releaseId,
+        kind === "description"
+      );
+      const ov = res.overview;
+      if (!res.ok && !ov) {
+        setError(res.error ?? "Fetch failed");
+        return;
+      }
+      if (ov) {
+        const fetchedDescription = (ov.description ?? "").trim();
+        if (fetchedDescription) {
+          setDescription((prev) => (prev.trim() ? prev : fetchedDescription));
+        }
+        if (kind === "metadata") {
+          const fetchedProducer = (ov.producer ?? "").trim();
+          if (fetchedProducer) {
+            setProducer((prev) => (prev.trim() ? prev : fetchedProducer));
+          }
+          const fetchedLabel = (ov.label ?? "").trim();
+          if (fetchedLabel) {
+            setLabel((prev) => (prev.trim() ? prev : fetchedLabel));
+          }
+          if (ov.subgenres?.length) {
+            setGenres((prev) =>
+              prev.length
+                ? prev
+                : ov.subgenres.map((s) => ({
+                    id: String(s.id),
+                    name: s.name,
+                  }))
+            );
+          }
+        }
+        onMetadataFetched?.(ov);
+      }
+      if (!res.ok) setError(res.error ?? "Fetch failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFetching(null);
+    }
+  }
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -110,7 +173,7 @@ export default function ReleaseAboutEditModal({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="artist-word-cloud-modal__head">
-          <h3>About</h3>
+          <h3>Edit metadata</h3>
           <button
             type="button"
             className="artist-word-cloud-modal__close"
@@ -125,7 +188,39 @@ export default function ReleaseAboutEditModal({
 
         <div className="artist-admin-form release-about-edit-modal__form">
           <label className="release-about-edit-modal__field--description">
-            Description
+            <span className="release-about-edit-modal__field-label">
+              Description
+            </span>
+            <span
+              className="release-about-edit-modal__fetch-hint"
+              role={fetching ? "status" : undefined}
+              aria-live="polite"
+            >
+              {fetching ? (
+                FETCH_WAIT_COPY
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="release-about-edit-modal__fetch-link"
+                    disabled={saving}
+                    onClick={() => void handleFetch("metadata")}
+                  >
+                    Fetch metadata
+                  </button>
+                  {", "}
+                  <button
+                    type="button"
+                    className="release-about-edit-modal__fetch-link release-about-edit-modal__fetch-link--strong"
+                    disabled={saving}
+                    onClick={() => void handleFetch("description")}
+                  >
+                    Fetch description
+                  </button>
+                  {" or insert below:"}
+                </>
+              )}
+            </span>
             <textarea
               className="release-about-edit-modal__textarea ms-scrollbar"
               rows={8}
@@ -163,7 +258,7 @@ export default function ReleaseAboutEditModal({
                 options={availableGenres}
                 value=""
                 onChange={addGenre}
-                placeholder="Add genre…"
+                placeholder="Select a genre"
                 visibleRows={8}
                 portal
               />
@@ -174,6 +269,7 @@ export default function ReleaseAboutEditModal({
             <input
               className="artist-admin-form__inline-field"
               type="text"
+              placeholder="Separate with ;"
               value={producer}
               onChange={(e) => setProducer(e.target.value)}
             />
@@ -183,6 +279,7 @@ export default function ReleaseAboutEditModal({
             <input
               className="artist-admin-form__inline-field"
               type="text"
+              placeholder="Separate with ;"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
             />
@@ -193,7 +290,7 @@ export default function ReleaseAboutEditModal({
           <button
             type="button"
             className="btn"
-            disabled={saving}
+            disabled={saving || fetching != null}
             onClick={() => void handleSave()}
           >
             {saving ? "Saving…" : "Save"}

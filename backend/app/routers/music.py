@@ -754,6 +754,86 @@ def release_tracklist(
     return data
 
 
+class BonusLinkCreateBody(BaseModel):
+    # add-bonus: this release is the host; other_* is the bonus source.
+    # attach-to-release: this release is the bonus source; other_* is the host.
+    direction: str
+    other_release_id: str
+    other_band_id: int | None = None
+
+
+@router.get("/bands/{band_id}/releases/{release_id}/bonus-candidates")
+def release_bonus_candidates(
+    band_id: int,
+    release_id: str,
+    direction: str = Query(..., description="add-bonus | attach-to-release"),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    from app.release_bonus import BonusLinkError, candidates_payload
+
+    try:
+        return candidates_payload(db, band_id, release_id, direction)
+    except BonusLinkError as exc:
+        raise HTTPException(exc.status, exc.detail) from exc
+
+
+@router.get("/bands/{band_id}/releases/{release_id}/bonus-links")
+def release_bonus_links(
+    band_id: int,
+    release_id: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    from app.release_bonus import BonusLinkError, links_payload
+
+    try:
+        return links_payload(db, band_id, release_id)
+    except BonusLinkError as exc:
+        raise HTTPException(exc.status, exc.detail) from exc
+
+
+@router.post("/bands/{band_id}/releases/{release_id}/bonus-links")
+def create_release_bonus_link(
+    band_id: int,
+    release_id: str,
+    body: BonusLinkCreateBody,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    from app.release_bonus import BonusLinkError, create_link, link_to_dict
+
+    try:
+        row, created = create_link(
+            db,
+            band_id=band_id,
+            release_id=release_id,
+            direction=body.direction,
+            other_band_id=body.other_band_id,
+            other_release_id=body.other_release_id,
+        )
+    except BonusLinkError as exc:
+        raise HTTPException(exc.status, exc.detail) from exc
+    return {"created": created, "link": link_to_dict(db, row)}
+
+
+@router.delete("/bands/{band_id}/releases/{release_id}/bonus-links/{link_id}")
+def delete_release_bonus_link(
+    band_id: int,
+    release_id: str,
+    link_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    from app.release_bonus import BonusLinkError, delete_link
+
+    try:
+        delete_link(db, band_id=band_id, release_id=release_id, link_id=link_id)
+    except BonusLinkError as exc:
+        raise HTTPException(exc.status, exc.detail) from exc
+    return {"deleted": True}
+
+
 @router.get("/bands/{band_id}/releases/{release_id}/gallery")
 def release_gallery(
     band_id: int,
@@ -897,12 +977,20 @@ async def release_refresh_metadata(
     row = crud.get_band(db, band_id)
     if not row:
         raise HTTPException(404, "Band not found")
-    return await refresh_release_metadata(
-        db,
-        band_id,
-        release_id,
-        include_wikipedia=body.include_wikipedia,
-    )
+    try:
+        return await refresh_release_metadata(
+            db,
+            band_id,
+            release_id,
+            include_wikipedia=body.include_wikipedia,
+        )
+    except Exception as exc:  # noqa: BLE001
+        # Never leak a bare 500 — the UI would show "Application not running".
+        db.rollback()
+        return {
+            "ok": False,
+            "error": f"Metadata refresh failed: {str(exc) or exc.__class__.__name__}",
+        }
 
 
 @router.post("/bands/{band_id}/releases/{release_id}/write-file-tags")

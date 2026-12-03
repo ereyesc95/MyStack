@@ -100,6 +100,7 @@ export {
 } from "../../../releaseTracklistCache";
 
 const FROM_LIST_KINDS = new Set([
+  "bonus",
   "bside",
   "demos",
   "remixes",
@@ -109,6 +110,16 @@ const FROM_LIST_KINDS = new Set([
 
 function isFromListEdition(kind?: string | null): boolean {
   return Boolean(kind && FROM_LIST_KINDS.has(kind));
+}
+
+/** B-sides sources are always singles; Bonus sources are a single or an EP. */
+function fromSourceIsSingle(
+  kind: string | null | undefined,
+  track: { source_is_single?: boolean | null }
+): boolean {
+  if (kind === "bside") return true;
+  if (kind === "bonus") return Boolean(track.source_is_single);
+  return false;
 }
 
 export type ReleasePlaybackArt = {
@@ -930,7 +941,11 @@ const ReleaseTracklist = forwardRef<ReleaseTracklistHandle, Props>(function Rele
       const fromTrack = lyricsTrack ?? ctx?.track ?? null;
       const fromSource =
         fromTrack && isFromListEdition(ctx?.edition.kind)
-          ? fromSourceFromTrack(fromTrack, bandId, ctx?.edition.kind === "bside")
+          ? fromSourceFromTrack(
+              fromTrack,
+              bandId,
+              fromSourceIsSingle(ctx?.edition.kind, fromTrack)
+            )
           : null;
       onPanelActionsChange({
         track: lyricsTrack ?? ctx?.track ?? idleTrack,
@@ -973,7 +988,7 @@ const ReleaseTracklist = forwardRef<ReleaseTracklistHandle, Props>(function Rele
         ? fromSourceFromTrack(
             current.track,
             bandId,
-            current.edition.kind === "bside"
+            fromSourceIsSingle(current.edition.kind, current.track)
           )
         : null;
     onPanelActionsChange({
@@ -1416,7 +1431,7 @@ const ReleaseTracklist = forwardRef<ReleaseTracklistHandle, Props>(function Rele
                           const fromSource = fromSourceFromTrack(
                             track,
                             bandId,
-                            ed.kind === "bside"
+                            fromSourceIsSingle(ed.kind, track)
                           );
                           setActiveVersionSource(fromSource);
                           if (track.version_id) {

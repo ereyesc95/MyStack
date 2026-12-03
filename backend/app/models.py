@@ -1051,3 +1051,37 @@ class SubjectMediaLink(Base):
     sml_folder_path: Mapped[str] = mapped_column("smlFolderPath", Text)
     sml_reason: Mapped[str | None] = mapped_column("smlReason", Text)
     sml_created_at: Mapped[str | None] = mapped_column("smlCreatedAt", Text)
+
+
+class ReleaseBonusLink(Base):
+    """Host release <- bonus source release (DB-only; no sidecar files).
+
+    Bonus sources are flat standalone Singles or Extended Plays. Each bonus
+    source attaches to at most one host.
+    """
+
+    __tablename__ = "release_bonus_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "rblHostBandID",
+            "rblHostReleaseID",
+            "rblBonusReleaseID",
+            name="uq_release_bonus_host_bonus",
+        ),
+        UniqueConstraint(
+            "rblBonusBandID",
+            "rblBonusReleaseID",
+            name="uq_release_bonus_source",
+        ),
+    )
+
+    rbl_id: Mapped[int] = mapped_column("rblID", Integer, primary_key=True)
+    rbl_host_band_id: Mapped[int] = mapped_column("rblHostBandID", Integer, index=True)
+    rbl_host_release_id: Mapped[str] = mapped_column(
+        "rblHostReleaseID", String(64), index=True
+    )
+    rbl_bonus_band_id: Mapped[int] = mapped_column("rblBonusBandID", Integer, index=True)
+    rbl_bonus_release_id: Mapped[str] = mapped_column(
+        "rblBonusReleaseID", String(64), index=True
+    )
+    rbl_created_at: Mapped[str | None] = mapped_column("rblCreatedAt", Text)

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.franchise_index import (
     FranchiseEntry,
-    build_franchise_index,
+    ensure_franchise_index,
     is_unofficial_folder,
     normalize_franchise_slug,
 )
@@ -57,7 +57,8 @@ def _live_group(slug: str):
     root = _root()
     if not root:
         return None, None
-    index = build_franchise_index(root)
+    # Use cached index — never rebuild the whole tree per quiz/availability hit.
+    index = ensure_franchise_index(root)
     return root, index.franchises.get(normalize_franchise_slug(slug))
 
 

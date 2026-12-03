@@ -34,7 +34,7 @@ def _track_priority(edition_kind: str, group_kind: str) -> int:
     gk = group_kind.casefold()
     if ek == "single" or gk == "single":
         return 0
-    if ek == "bside":
+    if ek in ("bside", "bonus"):
         return 1
     return 2
 

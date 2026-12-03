@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchReleaseOverview, fetchReleaseTracklist, saveTrackYoutube } from "../../../api";
+import {
+  fetchReleaseOverview,
+  fetchReleaseTracklist,
+  fetchReleaseYoutubeCandidates,
+  saveTrackYoutube,
+} from "../../../api";
 import type { ReleaseOverview, ReleaseTrackItem, TrackYoutubeVideo } from "../../../types";
 import { youtubeVideoId } from "../../../utils/youtube";
 import { normalizeVideoDateInput } from "../../../utils/videoMedia";
@@ -251,6 +256,8 @@ export default function ReleaseVideoSetModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchResult, setFetchResult] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -289,6 +296,66 @@ export default function ReleaseVideoSetModal({
         .filter((path) => !rowsEqual(rowsByPath[path] ?? [], initialByPath[path] ?? [])),
     [entries, rowsByPath, initialByPath]
   );
+
+  async function handleFetchVideos() {
+    if (fetching || loading) return;
+    setFetching(true);
+    setFetchResult(null);
+    setError(null);
+    try {
+      const res = await fetchReleaseYoutubeCandidates(bandId, releaseId, true);
+      if (!res.ok) {
+        setError(res.error || "Video fetch failed");
+        return;
+      }
+      const items = res.items ?? [];
+      const patches: Record<string, VideoRow[]> = {};
+      for (const item of items) {
+        if (item.status !== "candidate" || item.candidates.length === 0) continue;
+        const key = titleKey(item.title);
+        const entry = entries.find(
+          (e) =>
+            e.relatedPaths.includes(item.play_path) || titleKey(e.track.title) === key
+        );
+        if (!entry) continue;
+        const path = entry.track.play_path;
+        if (patches[path]) continue;
+        const current = rowsByPath[path] ?? [];
+        // Never overwrite a track that already has a video link.
+        if (filledVideoCount(current) > 0) continue;
+        const seen = new Set<string>();
+        const candidates = item.candidates.filter((c) => {
+          const k = videoUrlKey(c.url);
+          if (!k || seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        if (candidates.length === 0) continue;
+        patches[path] = candidates.map((cand, i) => {
+          const base = current[i] ?? emptyVideoRow(videoDefaults, i === 0);
+          return {
+            ...base,
+            url: cand.url,
+            label: base.label.trim() || cand.label || "Video",
+            primary: i === 0 ? true : Boolean(base.primary),
+          };
+        });
+      }
+      const filled = Object.keys(patches).length;
+      if (filled > 0) {
+        setRowsByPath((prev) => ({ ...prev, ...patches }));
+      }
+      setFetchResult(
+        filled > 0
+          ? `Videos found for ${filled} song${filled === 1 ? "" : "s"}. Review and save.`
+          : "No new videos found."
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message || "Video fetch failed" : String(e));
+    } finally {
+      setFetching(false);
+    }
+  }
 
   function updateRow(path: string, index: number, patch: Partial<VideoRow>) {
     if (patch.url !== undefined) {
@@ -386,7 +453,7 @@ export default function ReleaseVideoSetModal({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="artist-word-cloud-modal__head">
-          <h3>Set Official Videos</h3>
+          <h3>Set videos</h3>
           <button
             type="button"
             className="artist-word-cloud-modal__close"
@@ -396,6 +463,35 @@ export default function ReleaseVideoSetModal({
             ×
           </button>
         </header>
+
+        {fetching ? (
+          <p
+            className="release-video-set-modal__hint muted"
+            role="status"
+            aria-live="polite"
+          >
+            Fetching videos, please wait.
+          </p>
+        ) : (
+          <>
+            <p className="release-video-set-modal__hint muted">
+              <button
+                type="button"
+                className="lyrics-source-link lyrics-source-link--button release-video-set-modal__fetch-link"
+                disabled={loading || saving}
+                onClick={() => void handleFetchVideos()}
+              >
+                Fetch videos
+              </button>{" "}
+              or set them below:
+            </p>
+            {fetchResult && (
+              <p className="release-video-set-modal__hint release-video-set-modal__result muted">
+                {fetchResult}
+              </p>
+            )}
+          </>
+        )}
 
         {error && <p className="error">{error}</p>}
         {loading && <p className="muted">Loading tracks…</p>}
@@ -491,7 +587,7 @@ export default function ReleaseVideoSetModal({
           <button
             type="button"
             className="btn"
-            disabled={saving || loading || changedPaths.length === 0}
+            disabled={saving || loading || fetching || changedPaths.length === 0}
             onClick={() => void handleSave()}
           >
             {saving

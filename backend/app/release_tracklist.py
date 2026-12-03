@@ -1691,6 +1691,8 @@ def _flatten_related_edition(edition: dict) -> None:
             edition_core = ""
         from_label = _from_label(single_title, edition_core or None)
         nav_id = (group.get("navigate_release_id") or "").strip() or None
+        nav_band_id = group.get("navigate_band_id")
+        source_is_single = group.get("source_is_single")
         source_title = (group.get("source_single_title") or "").strip() or from_label
         date_iso = group.get("date_iso")
         display_date = group.get("display_date")
@@ -1700,6 +1702,10 @@ def _flatten_related_edition(edition: dict) -> None:
             track["from_label"] = from_label
             if nav_id:
                 track["navigate_release_id"] = nav_id
+            if nav_band_id:
+                track["navigate_band_id"] = nav_band_id
+            if source_is_single is not None:
+                track["source_is_single"] = bool(source_is_single)
             track["source_album_title"] = source_title
             if date_iso:
                 track["source_date_iso"] = date_iso
@@ -1714,6 +1720,173 @@ def _flatten_related_edition(edition: dict) -> None:
             "tracks": flat_tracks,
         }
     ]
+
+
+def _edition_play_paths(editions_out: list[dict]) -> set[str]:
+    paths: set[str] = set()
+    for edition in editions_out:
+        for group in edition.get("groups") or []:
+            for track in group.get("tracks") or []:
+                paths.add(track.get("play_path") or "")
+        for version in edition.get("versions") or []:
+            for group in version.get("groups") or []:
+                for track in group.get("tracks") or []:
+                    paths.add(track.get("play_path") or "")
+    paths.discard("")
+    return paths
+
+
+def _bonus_source_title(base_title: str, source_dir: Path, edition_dir: Path) -> str:
+    base = (base_title or "").strip() or entry_display_name(source_dir)
+    if edition_dir.resolve() == source_dir.resolve():
+        return base
+    edition_part = _strip_folder_date_prefix(_edition_label(edition_dir))
+    if not edition_part or edition_part.casefold() == base.casefold():
+        return base
+    return f"{base}: {edition_part}"
+
+
+def _append_bonus_groups(
+    db: Session,
+    band_id: int,
+    host_release_id: str,
+    *,
+    db_durations: dict[str, float],
+    editions_out: list[dict],
+) -> None:
+    """Append a 'Bonus tracks' edition from DB links (flat Singles / EPs).
+
+    Editions win: tracks already on a host edition are omitted. Nested singles
+    (``Singles/{Host Album}/…``) never qualify and are silently dropped.
+    """
+    from app.release_bonus import is_bonus_source_card, is_flat_single_card, links_for_host
+
+    links = links_for_host(db, band_id, host_release_id)
+    if not links:
+        return
+
+    seen_paths = _edition_play_paths(editions_out)
+
+    sources: list[tuple[dict, Path, Path, int, str]] = []
+    for link in links:
+        if (
+            link.rbl_bonus_band_id == band_id
+            and link.rbl_bonus_release_id == host_release_id
+        ):
+            continue
+        resolved = resolve_release_content(
+            db, link.rbl_bonus_band_id, link.rbl_bonus_release_id
+        )
+        if not resolved:
+            continue
+        _band, card, src_media_root, src_content = resolved
+        if not is_bonus_source_card(card):
+            continue
+        sources.append(
+            (card, src_media_root, src_content, link.rbl_bonus_band_id, link.rbl_bonus_release_id)
+        )
+    sources.sort(
+        key=lambda s: (str(s[0].get("date_iso") or "9999"), str(s[0].get("title") or "").casefold())
+    )
+
+    bonus_groups: list[dict] = []
+    bonus_artwork: Path | None = None
+    bonus_urls: dict[str, str | None] = {}
+    bonus_media_root: Path | None = None
+
+    for card, media_root, source_dir, src_band_id, src_release_id in sources:
+        source_rel = safe_relative(source_dir, media_root) or source_dir.name
+        nav_release_id = (card.get("navigate_release_id") or card.get("id") or "").strip()
+        nav_band_id = card.get("navigate_band_id") or src_band_id
+        is_single = is_flat_single_card(card)
+        source_title = (card.get("title") or "").strip() or _single_title_from_folder(
+            source_dir, entry_display_name(source_dir)
+        )
+
+        edition_dirs = _list_edition_dirs(source_dir) or [source_dir]
+        art_edition = _resolve_standard_edition(source_dir)
+        edition_artwork = _standard_artwork_dir(art_edition)
+        if edition_artwork and not bonus_artwork:
+            bonus_artwork = edition_artwork
+            bonus_media_root = media_root
+            bonus_urls = _artwork_urls(edition_artwork, media_root)
+
+        seen_titles: set[str] = set()
+        for ed_dir in edition_dirs:
+            scanned = _scan_resolved_folder(
+                ed_dir,
+                media_root,
+                db_durations=db_durations,
+                label=_edition_label(ed_dir),
+                kind="flat",
+                edition_artwork=edition_artwork,
+            )
+            tracks: list[dict] = []
+            for group in scanned.get("groups") or []:
+                for track in group.get("tracks") or []:
+                    path = track.get("play_path") or ""
+                    if not path or path in seen_paths:
+                        continue
+                    title_key = (track.get("title") or "").strip().casefold()
+                    if title_key and title_key in seen_titles:
+                        continue
+                    seen_paths.add(path)
+                    if title_key:
+                        seen_titles.add(title_key)
+                    tracks.append(track)
+            if not tracks:
+                continue
+            for i, track in enumerate(tracks, 1):
+                track["number"] = i
+            date_iso = _edition_date_iso(ed_dir, source_dir) or card.get("date_iso")
+            bonus_groups.append(
+                {
+                    "id": _edition_id(f"bonus:{source_rel}:{ed_dir.name}"),
+                    "kind": "single" if is_single else "flat",
+                    "label": _edition_label(ed_dir),
+                    "single_title": source_title,
+                    "date_iso": date_iso,
+                    "display_date": format_display_date(date_iso),
+                    "source_single_title": _bonus_source_title(
+                        source_title, source_dir, ed_dir
+                    ),
+                    "navigate_release_id": nav_release_id or None,
+                    "navigate_band_id": nav_band_id if nav_band_id != band_id else None,
+                    "source_is_single": is_single,
+                    "disc_url": bonus_urls.get("disc_url"),
+                    "tracks": tracks,
+                }
+            )
+
+    if not bonus_groups:
+        return
+
+    if not bonus_urls and bonus_artwork and bonus_media_root:
+        bonus_urls = _artwork_urls(bonus_artwork, bonus_media_root)
+    bg_layers = [
+        u
+        for u in (
+            bonus_urls.get("cover_inner_url"),
+            bonus_urls.get("cover_back_url"),
+            bonus_urls.get("cover_front_url"),
+        )
+        if u
+    ]
+    edition = {
+        "id": _edition_id(f"bonus:{band_id}:{host_release_id}"),
+        "label": "Bonus tracks",
+        "kind": "bonus",
+        "date_iso": None,
+        "cover_url": bonus_urls.get("cover_front_url"),
+        "cover_back_url": bonus_urls.get("cover_back_url"),
+        "cover_animation_url": bonus_urls.get("cover_animation_url"),
+        "canvas_url": bonus_urls.get("canvas_url"),
+        "disc_url": bonus_urls.get("disc_url"),
+        "background_layers": bg_layers,
+        "groups": bonus_groups,
+    }
+    _flatten_related_edition(edition)
+    editions_out.append(edition)
 
 
 def _append_bside_groups(
@@ -2334,6 +2507,13 @@ def build_release_tracklist(
                     }
                 )
 
+    _append_bonus_groups(
+        db,
+        band_id,
+        card.get("id") or release_id,
+        db_durations=db_durations,
+        editions_out=editions_out,
+    )
     _append_bside_groups(
         db,
         band,

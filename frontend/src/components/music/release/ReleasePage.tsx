@@ -9,18 +9,18 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  fetchReleaseLyrics,
   fetchReleaseOverview,
   fetchReleaseTracklist,
-  fetchReleaseYoutubeCandidates,
   fetchStaffRoles,
   fetchTrackSourceArt,
   addReleaseStaffMember,
   removeReleaseStaffMember,
   patchReleaseStaffMember,
-  refreshReleaseMetadata,
+  fetchReleaseBonusLinks,
   resolveArtistName,
   searchArtistReleases,
+  type BonusDirection,
+  type ReleaseBonusLinksPayload,
 } from "../../../api";
 import {
   clearReleaseNavStack,
@@ -83,7 +83,6 @@ import { isVideoMediaUrl as isVideoMedia } from "../../../isVideoMediaUrl";
 import { isReleaseId, slugMatch } from "../../../routeSlug";
 import { rememberReleaseSlug, releaseIdFromSlug } from "../../../routeEntityCache";
 import AppMenu from "../../AppMenu";
-import ConfirmDialog from "../../ConfirmDialog";
 import FirstLoadNavSlot from "../../FirstLoadNavSlot";
 import MsDisclosure from "../../MsDisclosure";
 import TopBarTitle from "../../TopBarTitle";
@@ -93,14 +92,12 @@ import MediaInlineSearch from "../MediaInlineSearch";
 import ArtistMemberModal from "../artist/ArtistMemberModal";
 import NotInLibraryDialog from "../artist/NotInLibraryDialog";
 import ReleaseAboutEditModal from "./ReleaseAboutEditModal";
+import ReleaseBonusAttachModal from "./ReleaseBonusAttachModal";
 import ModalPortal from "../../ModalPortal";
 import ReleaseVideoSetModal from "./ReleaseVideoSetModal";
 import ReleaseLyricsSetModal from "./ReleaseLyricsSetModal";
 import ReleaseFileTagsModal from "./ReleaseFileTagsModal";
 import { invalidateWordCloud } from "../../../wordCloudInvalidation";
-import ReleaseVideoFetchModal, {
-  type YoutubeFetchItem,
-} from "./ReleaseVideoFetchModal";
 import { warmMusicStreamForPath } from "../../../musicStreamUrl";
 import { preloadImages } from "../../../preloadMedia";
 import {
@@ -259,16 +256,55 @@ export type EmbeddedReleaseChrome = {
 export type EmbeddedReleaseAdmin = {
   onEditAbout: () => void;
   onAddMember: () => void;
-  onRefreshMetadata: () => void;
-  onFetchLyrics: () => void;
   onSetLyrics: () => void;
-  onFetchVideos: () => void;
   onSetVideo: () => void;
   onWriteFileTags?: () => void;
   onRefreshTracklist: () => void;
-  refreshIncludeBio: boolean;
-  onRefreshIncludeBioChange: (v: boolean) => void;
+  /** Singular release type for the Edit submenu title (Album, Single, …). */
+  releaseTypeLabel?: string;
+  onAddBonusRelease?: (() => void) | undefined;
+  onAttachToRelease?: (() => void) | undefined;
 };
+
+const RELEASE_TYPE_LABELS: Record<string, string> = {
+  albums: "Album",
+  album: "Album",
+  extended_plays: "Extended Play",
+  extended_play: "Extended Play",
+  eps: "Extended Play",
+  ep: "Extended Play",
+  compilations: "Compilation",
+  compilation: "Compilation",
+  singles: "Single",
+  single: "Single",
+  remixes: "Remix",
+  remix: "Remix",
+  demos: "Demo",
+  demo: "Demo",
+  live_albums: "Live Album",
+  live_album: "Live Album",
+  soundtracks: "Soundtrack",
+  soundtrack: "Soundtrack",
+};
+
+/** Category slug or folder name (`albums`, `Albums`, `Extended Plays`) → singular type. */
+function releaseTypeLabelFromCategory(category: string | null | undefined): string {
+  const raw = (category ?? "").trim();
+  if (!raw) return "Release";
+  const key = raw.toLowerCase().replace(/[\s-]+/g, "_");
+  const mapped = RELEASE_TYPE_LABELS[key];
+  if (mapped) return mapped;
+  // Unknown folder: Title Case + naive singular ("Bootlegs" → "Bootleg").
+  const words = raw.replace(/[_-]+/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return "Release";
+  const last = words[words.length - 1];
+  words[words.length - 1] = /s$/i.test(last) && !/ss$/i.test(last)
+    ? last.slice(0, -1)
+    : last;
+  return words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
 
 function ReleaseNeighborLink({
   neighbor,
@@ -414,21 +450,6 @@ function versionSourcesEqual(
   );
 }
 
-function formatFetchError(error: unknown, fallback: string): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  if (!raw || raw === "Internal Server Error") {
-    return `${fallback}. The lyrics service may be slow or unavailable — try again in a moment.`;
-  }
-  try {
-    const parsed = JSON.parse(raw) as { detail?: string; error?: string };
-    if (parsed.error) return parsed.error;
-    if (parsed.detail) return String(parsed.detail);
-  } catch {
-    /* plain text */
-  }
-  return raw;
-}
-
 export default function ReleasePage({
   bandId,
   releaseId,
@@ -509,13 +530,13 @@ export default function ReleasePage({
   const [videoSetOpen, setVideoSetOpen] = useState(false);
   const [lyricsSetOpen, setLyricsSetOpen] = useState(false);
   const [fileTagsOpen, setFileTagsOpen] = useState(false);
-  const [videoFetchOpen, setVideoFetchOpen] = useState(false);
   const [coverViewerIndex, setCoverViewerIndex] = useState<number | null>(null);
   const [coverViewerItems, setCoverViewerItems] = useState<GalleryViewerItem[]>([]);
-  const [lyricsFetchConfirmOpen, setLyricsFetchConfirmOpen] = useState(false);
-  const [videoFetchItems, setVideoFetchItems] = useState<YoutubeFetchItem[]>([]);
   const [busy, setBusy] = useState("");
-  const [refreshWiki, setRefreshWiki] = useState(true);
+  const [bonusModal, setBonusModal] = useState<BonusDirection | null>(null);
+  const [bonusLinks, setBonusLinks] = useState<ReleaseBonusLinksPayload | null>(
+    null
+  );
   const [playbackArt, setPlaybackArt] = useState<ReleasePlaybackArt | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const [panelBgRevealed, setPanelBgRevealed] = useState(false);
@@ -1515,59 +1536,6 @@ export default function ReleasePage({
     window.setTimeout(() => setBusy(""), 2500);
   }, [bandId, releaseId]);
 
-  const runFetchLyrics = async (force: boolean) => {
-    setBusy("Fetching lyrics, please wait… This may take a few minutes.");
-    setError(null);
-    try {
-      const res = await fetchReleaseLyrics(bandId, releaseId, force);
-      if (!res.ok) {
-        setBusy("");
-        setError(res.error ?? "Lyrics fetch failed");
-        return;
-      }
-      setBusy(
-        `Lyrics fetched: ${res.fetched ?? 0} saved · ${res.skipped ?? 0} skipped · ${res.not_found ?? 0} not found`
-      );
-      setTracklistKey((k) => k + 1);
-      invalidateWordCloud(bandId);
-      window.setTimeout(() => setBusy(""), 8000);
-    } catch (e) {
-      setBusy("");
-      setError(formatFetchError(e, "Lyrics fetch failed"));
-    }
-  };
-
-  const releaseHasLyrics = () => {
-    const cached = getCachedReleaseTracklist(bandId, releaseId);
-    const editions = cached?.editions || [];
-    return editions.some((ed) =>
-      (ed.groups || []).some((g) =>
-        (g.tracks || []).some((t) => Boolean(t.has_lrc || t.has_synced_lrc))
-      )
-    );
-  };
-
-  const handleFetchLyrics = async () => {
-    let has = releaseHasLyrics();
-    if (!has) {
-      try {
-        const tl = await fetchReleaseTracklist(bandId, releaseId);
-        has = (tl.editions || []).some((ed) =>
-          (ed.groups || []).some((g) =>
-            (g.tracks || []).some((t) => Boolean(t.has_lrc || t.has_synced_lrc))
-          )
-        );
-      } catch {
-        /* fall through to fetch */
-      }
-    }
-    if (has) {
-      setLyricsFetchConfirmOpen(true);
-      return;
-    }
-    await runFetchLyrics(false);
-  };
-
   const openCoverArtworkViewer = async () => {
     try {
       const payload = await prefetchReleaseGallery(bandId, releaseId);
@@ -1614,25 +1582,6 @@ export default function ReleasePage({
       setCoverViewerIndex(start);
     } catch {
       /* no artwork available */
-    }
-  };
-
-  const handleFetchVideos = async () => {
-    setBusy("Fetching videos, please wait…");
-    setError(null);
-    try {
-      const res = await fetchReleaseYoutubeCandidates(bandId, releaseId, true);
-      if (!res.ok) {
-        setBusy("");
-        setError(res.error ?? "Video fetch failed");
-        return;
-      }
-      setBusy("");
-      setVideoFetchItems(res.items ?? []);
-      setVideoFetchOpen(true);
-    } catch (e) {
-      setBusy("");
-      setError(formatFetchError(e, "Video fetch failed"));
     }
   };
 
@@ -1869,25 +1818,45 @@ export default function ReleasePage({
     `release-tabs:${bandId}:${resolvedReleaseId}`
   );
 
-  const handleRefreshMetadata = async () => {
-    setBusy("Refreshing metadata…");
-    try {
-      const res = await refreshReleaseMetadata(bandId, releaseId, refreshWiki);
-      if (!res.ok) {
-        setError(res.error ?? "Metadata refresh failed");
-        return;
-      }
-      if (res.overview) {
-        setData(res.overview);
-      } else {
-        await load();
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
+  /* Provider fetch (metadata / description) now lives in ReleaseAboutEditModal. */
+
+  const loadBonusLinks = useCallback(() => {
+    if (!isAdmin || !isReleaseId(resolvedReleaseId)) {
+      setBonusLinks(null);
+      return;
     }
-  };
+    fetchReleaseBonusLinks(bandId, resolvedReleaseId)
+      .then(setBonusLinks)
+      .catch(() => setBonusLinks(null));
+  }, [isAdmin, bandId, resolvedReleaseId]);
+
+  useEffect(() => {
+    setBonusLinks(null);
+    loadBonusLinks();
+  }, [loadBonusLinks]);
+
+  const releaseTypeLabel = releaseTypeLabelFromCategory(
+    data?.category ?? bonusLinks?.category
+  );
+  const canAddBonus = Boolean(isAdmin && bonusLinks?.can_host);
+  const canAttachToRelease = Boolean(isAdmin && bonusLinks?.can_be_bonus);
+
+  /** After a bonus link is created/removed: drop caches and reload tracklist + links. */
+  const handleBonusSaved = useCallback(() => {
+    clearReleaseTracklistCache(bandId, releaseId);
+    clearReleaseTracklistCache(bandId, resolvedReleaseId);
+    setTracklistKey((k) => k + 1);
+    void prefetchReleaseTracklist(bandId, resolvedReleaseId, { force: true })
+      .then((payload) => {
+        setShowTracklistTab(releaseTracklistHasTracks(payload));
+        setTracklistVisibilityReady(true);
+      })
+      .catch(() => {
+        /* tracklist view re-fetches on its own key bump */
+      });
+    loadBonusLinks();
+    void load();
+  }, [bandId, releaseId, resolvedReleaseId, loadBonusLinks, load]);
 
   useEffect(() => {
     if (!embedded || !onEmbedChromeChange) return;
@@ -1902,17 +1871,19 @@ export default function ReleasePage({
             setStaffRoleMenuOpen(false);
             setAddStaffOpen(true);
           },
-          onRefreshMetadata: () => void handleRefreshMetadata(),
-          onFetchLyrics: () => void handleFetchLyrics(),
+          releaseTypeLabel,
+          onAddBonusRelease: canAddBonus
+            ? () => setBonusModal("add-bonus")
+            : undefined,
+          onAttachToRelease: canAttachToRelease
+            ? () => setBonusModal("attach-to-release")
+            : undefined,
           onSetLyrics: () => setLyricsSetOpen(true),
-          onFetchVideos: () => void handleFetchVideos(),
           onSetVideo: () => setVideoSetOpen(true),
           onWriteFileTags: !isPhone
             ? () => setFileTagsOpen(true)
             : undefined,
           onRefreshTracklist: () => handleRefreshTracklist(),
-          refreshIncludeBio: refreshWiki,
-          onRefreshIncludeBioChange: setRefreshWiki,
         }
       : null;
     onEmbedChromeChange({
@@ -1929,7 +1900,9 @@ export default function ReleasePage({
     onTab,
     isAdmin,
     isPhone,
-    refreshWiki,
+    releaseTypeLabel,
+    canAddBonus,
+    canAttachToRelease,
     handleRefreshTracklist,
   ]);
 
@@ -3169,24 +3142,21 @@ export default function ReleasePage({
                       }
                     : undefined
                 }
-                onRefreshMetadata={
-                  isAdmin ? () => void handleRefreshMetadata() : undefined
+                editDataLabel={releaseTypeLabel}
+                onAddBonusRelease={
+                  canAddBonus ? () => setBonusModal("add-bonus") : undefined
                 }
-                onFetchLyrics={
-                  isAdmin ? () => void handleFetchLyrics() : undefined
+                onAttachToRelease={
+                  canAttachToRelease
+                    ? () => setBonusModal("attach-to-release")
+                    : undefined
                 }
                 onSetLyrics={isAdmin ? () => setLyricsSetOpen(true) : undefined}
-                onFetchVideos={
-                  isAdmin ? () => void handleFetchVideos() : undefined
-                }
                 onSetVideo={isAdmin ? () => setVideoSetOpen(true) : undefined}
                 onWriteFileTags={
                   isAdmin && !isPhone ? () => setFileTagsOpen(true) : undefined
                 }
                 onRefreshTracklist={() => handleRefreshTracklist()}
-                refreshIncludeBio={refreshWiki}
-                onRefreshIncludeBioChange={setRefreshWiki}
-                refreshIncludeLabel="Include description"
               />
             </div>
           </header>
@@ -3699,8 +3669,19 @@ export default function ReleasePage({
           data={data}
           onClose={() => setAboutEditOpen(false)}
           onSaved={() => void load()}
+          onMetadataFetched={(overview) => setData(overview)}
         />
       )}
+
+      {bonusModal && isReleaseId(resolvedReleaseId) ? (
+        <ReleaseBonusAttachModal
+          bandId={bandId}
+          releaseId={resolvedReleaseId}
+          direction={bonusModal}
+          onClose={() => setBonusModal(null)}
+          onSaved={handleBonusSaved}
+        />
+      ) : null}
 
       {addStaffOpen ? (
         <ModalPortal
@@ -3898,20 +3879,6 @@ export default function ReleasePage({
         />
       ) : null}
 
-      {lyricsFetchConfirmOpen ? (
-        <ConfirmDialog
-          title="Fetch lyrics?"
-          message="This release already has lyrics for one or more tracks. Fetching again can overwrite existing lyrics files. Continue?"
-          confirmLabel="Fetch & overwrite"
-          destructive
-          onClose={() => setLyricsFetchConfirmOpen(false)}
-          onConfirm={() => {
-            setLyricsFetchConfirmOpen(false);
-            void runFetchLyrics(true);
-          }}
-        />
-      ) : null}
-
       {lyricsSetOpen && data && (
         <ReleaseLyricsSetModal
           bandId={bandId}
@@ -3936,16 +3903,6 @@ export default function ReleasePage({
             setBusy(message);
             window.setTimeout(() => setBusy(""), 4000);
           }}
-        />
-      )}
-
-      {videoFetchOpen && data && (
-        <ReleaseVideoFetchModal
-          bandId={bandId}
-          artistName={data.artist_name}
-          items={videoFetchItems}
-          onClose={() => setVideoFetchOpen(false)}
-          onApplied={() => setTracklistKey((k) => k + 1)}
         />
       )}
 

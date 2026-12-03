@@ -175,19 +175,19 @@ RELEASE [ARTWORK] FILENAMES
 Create [Artwork] in the final release or edition folder.
 
 Hero / card photos (Promo tab + About carousel + catalog cards):
-  Photo - Banner
-  Photo - Landscape
-  Photo - Portrait
-  Photo - Square
+  Photo - Banner            Preferred 2560×640 (4:1).
+  Photo - Landscape         Preferred 2560×1440 (16:9).
+  Photo - Portrait          Preferred 1440×2560 (9:16).
+  Photo - Square            Preferred 1440×1440 (1:1).
 
 Static cover and background images:
   Cover - Front
   Cover - Album             Alternate main-cover name.
   Cover - Back
   Cover - Inner
-  Cover - Banner            Preferred 2000×500 (4:1); flips on now-playing banner tap.
-  Cover - Landscape
-  Cover - Portrait
+  Cover - Banner            Preferred 2560×640 (4:1); flips on now-playing banner tap.
+  Cover - Landscape         Preferred 2560×1440 (16:9).
+  Cover - Portrait          Preferred 1440×2560 (9:16).
 
 Motion (release / now-playing UI — not the Promo tab):
   Cover - Animation         .mp4, .webm, .mov or .m4v
@@ -209,11 +209,11 @@ Disc and branding:
   Icon
   Logo - Collapsed
 
-Other supported extras:
-  Photo - Portrait
-  Photo - Landscape
-  Photo - Square
-  Photo - Banner
+Other supported extras (same preferred sizes as above):
+  Photo - Portrait          Preferred 1440×2560 (9:16).
+  Photo - Landscape         Preferred 2560×1440 (16:9).
+  Photo - Square            Preferred 1440×1440 (1:1).
+  Photo - Banner            Preferred 2560×640 (4:1).
 
 PHOTOCARDS (release overview flip cards)
 ----------------------------------------

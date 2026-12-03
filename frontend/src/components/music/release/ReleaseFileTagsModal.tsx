@@ -390,27 +390,23 @@ export default function ReleaseFileTagsModal({
   const selectedCount = rows.filter((r) => r.selected).length;
 
   return (
-    <ModalPortal>
-      <div className="release-lyrics-modal release-file-tags-modal">
-        <button
-          type="button"
-          className="release-lyrics-modal__backdrop"
-          aria-label="Close"
-          onClick={onClose}
-        />
-        <div className="release-lyrics-modal__panel release-file-tags-modal__panel">
-          <header className="release-lyrics-modal__head">
-            <h2>Write file tags</h2>
+    <ModalPortal onClose={onClose}>
+      <div
+        className="artist-word-cloud-modal__panel release-file-tags-modal__panel"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+          <header className="artist-word-cloud-modal__head">
+            <h3>Edit Metadata</h3>
             <button
               type="button"
-              className="modal-close-x"
+              className="artist-word-cloud-modal__close"
               onClick={onClose}
               aria-label="Close"
             >
               ×
             </button>
           </header>
-          <div className="release-lyrics-modal__body release-file-tags-modal__body">
+          <div className="release-file-tags-modal__body">
             <p className="release-file-tags-modal__intro">
               Embed metadata into local audio files for{" "}
               <strong>{releaseTitle}</strong>.
@@ -619,7 +615,6 @@ export default function ReleaseFileTagsModal({
               {writing ? "Writing…" : "Write file tags"}
             </button>
           </footer>
-        </div>
       </div>
     </ModalPortal>
   );

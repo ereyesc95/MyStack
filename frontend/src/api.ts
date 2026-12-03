@@ -1099,6 +1099,129 @@ export async function fetchReleaseTracklist(
   );
 }
 
+export type BonusDirection = "add-bonus" | "attach-to-release";
+
+export type BonusReleaseSummary = {
+  title: string | null;
+  category: string | null;
+  date_iso?: string | null;
+  display_date?: string | null;
+  cover_url: string | null;
+  navigate_band_id?: number;
+  navigate_release_id?: string;
+};
+
+export type ReleaseBonusLink = {
+  id: number;
+  host_band_id: number;
+  host_release_id: string;
+  bonus_band_id: number;
+  bonus_release_id: string;
+  created_at: string | null;
+  host?: BonusReleaseSummary;
+  bonus?: BonusReleaseSummary;
+};
+
+export type BonusCandidate = {
+  band_id: number;
+  release_id: string;
+  navigate_band_id: number;
+  navigate_release_id: string;
+  title: string | null;
+  category: string;
+  date_iso: string | null;
+  display_date?: string | null;
+  cover_url: string | null;
+  /** Already linked to the release you opened the picker from. */
+  linked_to_this: boolean;
+  /** (add-bonus only) already attached as bonus to a different host. */
+  linked_elsewhere: boolean;
+  linked_host:
+    | (BonusReleaseSummary & { band_id: number; release_id: string })
+    | null;
+};
+
+export type BonusCandidateGroup = {
+  category: string;
+  label: string;
+  releases: BonusCandidate[];
+};
+
+export type BonusCandidatesPayload = {
+  direction: BonusDirection;
+  release_id: string;
+  category: string | null;
+  groups: BonusCandidateGroup[];
+  /** attach-to-release: the host this release is already attached to, if any. */
+  current_host: ReleaseBonusLink | null;
+};
+
+export type ReleaseBonusLinksPayload = {
+  release_id: string;
+  category: string | null;
+  can_host: boolean;
+  can_be_bonus: boolean;
+  as_host: ReleaseBonusLink[];
+  as_bonus: ReleaseBonusLink | null;
+};
+
+/** Admin: releases that can be linked (grouped by category). */
+export async function fetchReleaseBonusCandidates(
+  bandId: number,
+  releaseId: string,
+  direction: BonusDirection
+): Promise<BonusCandidatesPayload> {
+  const params = new URLSearchParams({ direction });
+  return request(
+    `${API}/music/bands/${bandId}/releases/${releaseId}/bonus-candidates?${params}`
+  );
+}
+
+/** Admin: bonus links where this release is host (`as_host`) or bonus (`as_bonus`). */
+export async function fetchReleaseBonusLinks(
+  bandId: number,
+  releaseId: string
+): Promise<ReleaseBonusLinksPayload> {
+  return request(`${API}/music/bands/${bandId}/releases/${releaseId}/bonus-links`);
+}
+
+/**
+ * Admin: create a link from the release page you are on.
+ * - `add-bonus`: this release hosts; `otherReleaseId` is the bonus source.
+ * - `attach-to-release`: this release is the bonus source; `otherReleaseId` is the host.
+ */
+export async function createReleaseBonusLink(
+  bandId: number,
+  releaseId: string,
+  body: {
+    direction: BonusDirection;
+    otherReleaseId: string;
+    otherBandId?: number | null;
+  }
+): Promise<{ created: boolean; link: ReleaseBonusLink }> {
+  return request(`${API}/music/bands/${bandId}/releases/${releaseId}/bonus-links`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      direction: body.direction,
+      other_release_id: body.otherReleaseId,
+      other_band_id: body.otherBandId ?? null,
+    }),
+  });
+}
+
+/** Admin: remove a bonus link (works from either the host or bonus release). */
+export async function deleteReleaseBonusLink(
+  bandId: number,
+  releaseId: string,
+  linkId: number
+): Promise<{ deleted: boolean }> {
+  return request(
+    `${API}/music/bands/${bandId}/releases/${releaseId}/bonus-links/${linkId}`,
+    { method: "DELETE" }
+  );
+}
+
 export async function fetchReleaseGallery(
   bandId: number,
   releaseId: string

@@ -321,7 +321,8 @@ Every edition (or release root) should have a **`[Artwork]`** subfolder — name
 | `Logo`, `Icon` | Branding (cover-mode cards / release chrome); also listed under release Gallery **Branding** |
 | `Logo - Collapsed` | Wider logo for **banner** release cards (hover/tap); Gallery **Branding** (same as `Logo`, not Artwork) |
 | `Photocard - Portrait Front`, etc. | K-pop-style flip cards on the release overview |
-| `Photo - Portrait`, `Photo - Landscape`, `Photo - Square`, `Photo - Banner` | Release Gallery **Photos** tab (any `Photo - ` filename) |
+| `Photo - Portrait`, `Photo - Landscape`, `Photo - Square`, `Photo - Banner` | Release Gallery **Photos** tab (any `Photo - ` filename). Preferred sizes: Portrait **1440×2560** (9:16), Landscape **2560×1440** (16:9), Square **1440×1440** (1:1), Banner **2560×640** (4:1) — same targets for `Cover - Portrait|Landscape|Banner` |
+| `Cover - Banner`, `Cover - Landscape`, `Cover - Portrait` | Wide / portrait card & hero art (preferred Banner **2560×640**, Landscape **2560×1440**, Portrait **1440×2560**) |
 | `Wallpaper - Portrait`, `Wallpaper - Landscape` | Photocard backs (VA) or era-gallery backs |
 | `Code - Spotify`, `Code - QR` | Spotify / QR codes on the release left panel and Gallery **Branding** (legacy `Spotify` / `QR` / `Spotify - Code` still detected) |
 | `Code - Spotify Card`, `Code - QR Card` | Matching code cards; collection checklist shows them as Spotify Card / QR Card |

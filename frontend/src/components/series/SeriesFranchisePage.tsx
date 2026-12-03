@@ -70,6 +70,11 @@ import {
   readFranchiseOverviewCache as readOverviewCache,
   writeFranchiseOverviewCache as writeOverviewCache,
 } from "../../franchiseOverviewCache";
+import {
+  readSessionEntry,
+  sessionCacheKey,
+  writeSessionEntry,
+} from "../../sessionCache";
 import { pushBooksRoute } from "../../booksRoute";
 import { pushGamesRoute } from "../../gamesRoute";
 import { pushMoviesRoute } from "../../moviesRoute";
@@ -563,25 +568,51 @@ export default function SeriesFranchisePage({
     { key: string; label: string }[]
   >([]);
   const [quizAvailability, setQuizAvailability] =
-    useState<FranchiseQuizAvailability | null>(null);
-  const [quizAvailabilityReady, setQuizAvailabilityReady] = useState(false);
+    useState<FranchiseQuizAvailability | null>(() =>
+      readSessionEntry<FranchiseQuizAvailability>(
+        sessionCacheKey("franchise-quiz", franchiseId)
+      )
+    );
+  const [quizAvailabilityReady, setQuizAvailabilityReady] = useState(() =>
+    Boolean(
+      readSessionEntry<FranchiseQuizAvailability>(
+        sessionCacheKey("franchise-quiz", franchiseId)
+      )
+    )
+  );
 
   useEffect(() => {
     let cancelled = false;
-    setQuizAvailability(null);
-    setQuizAvailabilityReady(false);
+    const cacheKey = sessionCacheKey("franchise-quiz", franchiseId);
+    const cached =
+      readSessionEntry<FranchiseQuizAvailability>(cacheKey);
+    if (cached) {
+      setQuizAvailability(cached);
+      setQuizAvailabilityReady(true);
+    } else {
+      setQuizAvailability(null);
+      setQuizAvailabilityReady(false);
+    }
     fetchFranchiseQuizAvailability(franchiseId)
       .then((value) => {
-        if (!cancelled) {
-          setQuizAvailability(value);
-          setQuizAvailabilityReady(true);
-        }
+        if (cancelled) return;
+        setQuizAvailability(value);
+        writeSessionEntry(cacheKey, value);
       })
       .catch(() => {
-        if (!cancelled) {
-          setQuizAvailability(null);
-          setQuizAvailabilityReady(true);
-        }
+        if (cancelled) return;
+        const empty: FranchiseQuizAvailability = {
+          catalog: false,
+          encyclopedia: false,
+          soundtrack: false,
+          encyclopedia_topics: [],
+          soundtrack_topics: [],
+        };
+        setQuizAvailability(empty);
+        writeSessionEntry(cacheKey, empty);
+      })
+      .finally(() => {
+        if (!cancelled) setQuizAvailabilityReady(true);
       });
     return () => {
       cancelled = true;
@@ -1841,26 +1872,36 @@ export default function SeriesFranchisePage({
       window.removeEventListener("playback-theme-ended", onPlaybackThemeEnded);
   }, [coverUrl, bgUrl, userId]);
 
-  const sectionsReady = Boolean(data) && quizAvailabilityReady;
+  // Unlock chrome as soon as we have overview (cached) or a catalog shell.
+  // Franchise quiz availability is a heavy disk scan — never block bars on it
+  // (unlike artist quiz, which is cheap). QUIZ inserts when known.
+  const sectionsReady = Boolean(data) || Boolean(shell);
   const sectionsReveal = useFirstLoadIntro(
     sectionsReady,
     `franchise-sections:${isGames ? "games" : isBooks ? "books" : isMoviesOnly ? "movies" : "series"}:${franchiseId}`
   );
   const overviewTabsReveal = useFirstLoadIntro(
-    sectionsReady && section === "overview",
+    sectionsReady && section === "overview" && Boolean(data),
     `franchise-overview-tabs:${franchiseId}`
   );
 
   const visibleSections = useMemo(() => {
-    if (!sectionsReady || !data) return [];
+    if (!sectionsReady) return [];
+    // Catalog shell only: show OVERVIEW + always-on module tabs until overview lands.
+    if (!data) {
+      return navSections.filter(
+        (s) => s.id === "overview" || (s.flag == null && s.id !== "quiz")
+      );
+    }
     const media = data.media || ({} as SeriesOverview["media"]);
     const related = data.related;
     return navSections.filter((s) => {
       if (s.id === "quiz") {
+        if (!quizAvailability) return false;
         return Boolean(
-          quizAvailability?.catalog ||
-            quizAvailability?.encyclopedia ||
-            quizAvailability?.soundtrack
+          quizAvailability.catalog ||
+            quizAvailability.encyclopedia ||
+            quizAvailability.soundtrack
         );
       }
       if (!s.flag) return true;
@@ -1926,12 +1967,21 @@ export default function SeriesFranchisePage({
   ]);
 
   useEffect(() => {
-    if (!data || !sectionsReady) return;
+    if (!sectionsReady || !data) return;
+    // Don't bounce QUIZ deep-links until availability is known.
+    if (section === "quiz" && !quizAvailabilityReady) return;
     const allowed = new Set(visibleSections.map((s) => s.id));
     if (!allowed.has(section)) {
       onNavigate({ section: "overview", overviewTab: "about" });
     }
-  }, [data, sectionsReady, section, visibleSections, onNavigate]);
+  }, [
+    data,
+    sectionsReady,
+    section,
+    visibleSections,
+    onNavigate,
+    quizAvailabilityReady,
+  ]);
 
   const era = currentAboutEra ?? data?.eras?.[0];
   const listedLangs = useMemo(() => {

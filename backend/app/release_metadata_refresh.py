@@ -224,6 +224,17 @@ async def _resolve_release_group_mbid(
     return matches[0].get("mbid")
 
 
+def _describe_error(exc: Exception) -> str:
+    """Short, user-facing text for a failed provider request."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "request timed out"
+    if isinstance(exc, httpx.HTTPError):
+        return str(exc) or exc.__class__.__name__
+    return str(exc) or exc.__class__.__name__
+
+
 def _encode_db_description(text: str) -> str:
     return text.replace(".", "■").replace("'", "█")
 
@@ -274,18 +285,21 @@ def persist_release_metadata_to_db(
     *,
     date_iso: str | None = None,
 ) -> None:
+    """Write fetched fields only where the DB row is still empty (no overwrite)."""
     rel = _get_or_create_db_release(db, band_id, title, date_iso=date_iso)
-    if cache_payload.get("description"):
+    if cache_payload.get("description") and not (rel.rel_fk_desc or "").strip():
         rel.rel_fk_desc = _encode_db_description(cache_payload["description"])
     subgenres = cache_payload.get("subgenres")
-    if subgenres:
+    if subgenres and not (rel.rel_fk_subgenres or "").strip():
         rel.rel_fk_subgenres = ";".join(subgenres)
-    if cache_payload.get("label"):
+    if cache_payload.get("label") and not (rel.rel_fk_companies or "").strip():
         rel.rel_fk_companies = cache_payload["label"]
     producer = cache_payload.get("producer")
-    if producer:
+    if producer and not (rel.rel_fk_artists or "").strip():
         rel.rel_fk_artists = _producer_db_ref(db, producer)
-    if cache_payload.get("release_group_mbid"):
+    if cache_payload.get("release_group_mbid") and not (
+        rel.rel_release_code or ""
+    ).strip():
         rel.rel_release_code = cache_payload["release_group_mbid"]
     db.commit()
 
@@ -307,10 +321,24 @@ async def refresh_release_metadata(
     cache_payload: dict = {"refreshed_at": _now()}
     description: str | None = None
     description_source: str | None = None
+    # Network lookups are best-effort: a MusicBrainz / Wikipedia outage must
+    # surface as ``{"ok": False, "error": ...}`` instead of an unhandled 500
+    # (which the frontend would misreport as "Application not running").
+    lookup_errors: list[str] = []
 
-    rg_mbid = await _resolve_release_group_mbid(db, band, title)
-    if rg_mbid:
-        data = await fetch_release_group(rg_mbid, user_agent=_user_agent())
+    try:
+        rg_mbid = await _resolve_release_group_mbid(db, band, title)
+        data = (
+            await fetch_release_group(rg_mbid, user_agent=_user_agent())
+            if rg_mbid
+            else None
+        )
+    except Exception as exc:  # noqa: BLE001 — httpx / SSL / JSON errors
+        rg_mbid = None
+        data = None
+        lookup_errors.append(f"MusicBrainz lookup failed: {_describe_error(exc)}")
+
+    if rg_mbid and data is not None:
         relations = data.get("relations") or []
         cache_payload["release_group_mbid"] = rg_mbid
         cache_payload["subgenres"] = _tags_as_subgenres(data)
@@ -327,13 +355,23 @@ async def refresh_release_metadata(
         if include_wikipedia:
             wiki_url = _wikipedia_url(relations)
             if wiki_url:
-                wiki_text = await _fetch_wikipedia_extract(wiki_url)
+                try:
+                    wiki_text = await _fetch_wikipedia_extract(wiki_url)
+                except Exception as exc:  # noqa: BLE001
+                    wiki_text = None
+                    lookup_errors.append(
+                        f"Wikipedia lookup failed: {_describe_error(exc)}"
+                    )
                 if wiki_text:
                     description = wiki_text
                     description_source = "wikipedia"
 
     if include_wikipedia and not description:
-        wiki_text = await _search_wikipedia_for_album(artist_name, title)
+        try:
+            wiki_text = await _search_wikipedia_for_album(artist_name, title)
+        except Exception as exc:  # noqa: BLE001
+            wiki_text = None
+            lookup_errors.append(f"Wikipedia lookup failed: {_describe_error(exc)}")
         if wiki_text:
             description = _normalize_bio(wiki_text)
             description_source = "wikipedia"
@@ -363,10 +401,17 @@ async def refresh_release_metadata(
         or cache_payload.get("producer")
     )
     if not got_metadata:
+        if lookup_errors:
+            error = "; ".join(dict.fromkeys(lookup_errors))
+        elif include_wikipedia:
+            error = "No description found for this release"
+        else:
+            error = "No metadata found for this release"
         return {
             "ok": False,
-            "error": "No metadata found for this release",
+            "error": error,
             "refreshed_at": cache_payload["refreshed_at"],
+            "overview": overview,
         }
 
     return {
@@ -383,24 +428,25 @@ def apply_mb_cache(payload: dict, band_id: int, release_id: str) -> dict:
     if not cached:
         return payload
 
-    from_db = bool(payload.get("metadata_from_database"))
+    # Drop the DB marker; fill-empty rules below apply whether values came from
+    # the release row or an earlier cache — never overwrite populated fields.
     payload.pop("metadata_from_database", None)
 
     if cached.get("description") and not override.get("description"):
-        if not payload.get("description_manual") and not from_db and not payload.get("description"):
+        if not payload.get("description_manual") and not payload.get("description"):
             payload["description"] = cached["description"]
             payload["description_source"] = cached.get("description_source") or "musicbrainz"
     if cached.get("subgenres") and not override.get("subgenres"):
-        if not from_db and not payload.get("subgenres"):
+        if not payload.get("subgenres"):
             payload["subgenres"] = [
                 {"id": i, "name": name}
                 for i, name in enumerate(cached["subgenres"])
             ]
     if cached.get("producer") and not override.get("producer"):
-        if not from_db and not payload.get("producer"):
+        if not payload.get("producer"):
             payload["producer"] = cached["producer"]
     if cached.get("label") and not override.get("label"):
-        if not from_db and not payload.get("label"):
+        if not payload.get("label"):
             payload["label"] = cached["label"]
     if cached.get("release_code") and not payload.get("release_code"):
         payload["release_code"] = cached["release_code"]

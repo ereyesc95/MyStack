@@ -302,6 +302,8 @@ Album / edition motion (exact stems):
   Cover - Animation   → cover_animation_url
   Cover - Canvas      → canvas_url
 Static: Cover - Front / Back / Banner / Landscape / Portrait, Disc, …
+Preferred source sizes (UI uses the ratio): Banner 2560×640 (4:1), Landscape 2560×1440 (16:9),
+  Portrait 1440×2560 (9:16), Square 1440×1440 (1:1). CSS: --*-source-w/h in frontend/src/index.css.
 Track: Cover - {Track Title}, Animation - {Track Title}, Canvas - {Track Title}
 
 PRIORITY FOR NOW-PLAYING COVER:
