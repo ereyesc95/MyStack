@@ -7,43 +7,88 @@ import {
 import { getGlobalMusicAudioElement } from "./globalMusicPlayer";
 import { useBeatPulse } from "./useBeatPulse";
 
-/** Crossfade cover backdrop while audio is playing; clears on pause/stop. */
+const BG_FADE_MS = 360;
+
+export type PlaybackCoverLayers = {
+  current: string | undefined;
+  outgoing: string | undefined;
+  /** New current should run fade-in (hover in / cover change). */
+  fadeIn: boolean;
+};
+
+/** Crossfade cover backdrop while audio/preview is active; fades out on clear. */
 export function usePlaybackCoverBg(
   playing: boolean,
   coverUrl: string | null | undefined,
   previewBackdrop?: string | null
 ): {
   showBg: boolean;
-  layers: { current: string | undefined; outgoing: string | undefined };
+  layers: PlaybackCoverLayers;
 } {
   const playbackBgUrl = previewBackdrop
     ? previewBackdrop
     : playing && coverUrl
       ? coverUrl
       : undefined;
-  const [layers, setLayers] = useState<{
-    current: string | undefined;
-    outgoing: string | undefined;
-  }>(() => ({ current: undefined, outgoing: undefined }));
+  const [layers, setLayers] = useState<PlaybackCoverLayers>(() => ({
+    current: undefined,
+    outgoing: undefined,
+    fadeIn: false,
+  }));
   const prevRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!playbackBgUrl) {
-      setLayers({ current: undefined, outgoing: undefined });
+    const next = playbackBgUrl || undefined;
+    if (next === prevRef.current) return;
+
+    if (!next) {
+      // Fade out whatever is showing; keep stack mounted until animation ends.
+      const outgoing = prevRef.current;
       prevRef.current = undefined;
-      return;
+      if (!outgoing) {
+        setLayers({ current: undefined, outgoing: undefined, fadeIn: false });
+        return;
+      }
+      setLayers({ current: undefined, outgoing, fadeIn: false });
+      const t = window.setTimeout(() => {
+        setLayers((s) =>
+          s.outgoing === outgoing && !s.current
+            ? { current: undefined, outgoing: undefined, fadeIn: false }
+            : s
+        );
+      }, BG_FADE_MS);
+      return () => window.clearTimeout(t);
     }
-    if (playbackBgUrl === prevRef.current) return;
+
     const outgoing = prevRef.current;
-    prevRef.current = playbackBgUrl;
-    setLayers({ current: playbackBgUrl, outgoing });
+    prevRef.current = next;
+    setLayers({ current: next, outgoing, fadeIn: true });
     const t = window.setTimeout(() => {
-      setLayers((s) => ({ current: s.current, outgoing: undefined }));
-    }, 360);
+      setLayers((s) =>
+        s.current === next
+          ? { current: s.current, outgoing: undefined, fadeIn: false }
+          : s
+      );
+    }, BG_FADE_MS);
     return () => window.clearTimeout(t);
   }, [playbackBgUrl]);
 
-  return { showBg: Boolean(layers.current), layers };
+  return {
+    showBg: Boolean(layers.current || layers.outgoing),
+    layers,
+  };
+}
+
+function coverLayerClass(
+  kind: "current" | "outgoing",
+  fadeIn: boolean
+): string {
+  if (kind === "outgoing") {
+    return "artist-page__bg artist-page__bg--visible artist-page__bg--out";
+  }
+  return `artist-page__bg artist-page__bg--visible${
+    fadeIn ? " artist-page__bg--in" : ""
+  }`;
 }
 
 /** Cover stack + beat FX matching Music Home playback atmosphere. */
@@ -71,15 +116,13 @@ export function PlaybackCoverAtmosphere({
       <div className="artist-page__bg-stack" aria-hidden>
         {layers.outgoing ? (
           <div
-            className="artist-page__bg artist-page__bg--visible artist-page__bg--out"
+            className={coverLayerClass("outgoing", false)}
             style={{ backgroundImage: `url("${layers.outgoing}")` }}
           />
         ) : null}
         {layers.current ? (
           <div
-            className={`artist-page__bg artist-page__bg--visible${
-              layers.outgoing ? " artist-page__bg--in" : ""
-            }`}
+            className={coverLayerClass("current", layers.fadeIn)}
             style={{ backgroundImage: `url("${layers.current}")` }}
           />
         ) : null}

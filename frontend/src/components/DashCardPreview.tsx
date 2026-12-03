@@ -273,9 +273,13 @@ export default function DashCardPreview({
           artistIconUrl: data.artist_icon_url || null,
           beating: false,
         });
-        requestAnimationFrame(() => {
-          if (!cancelled && isDashPreviewToken(token)) setVisible(true);
-        });
+        // Video opacity is flipped on in startPlay once frames are live so the
+        // cover crossfades instead of popping the first decoded frame.
+        if (data.media_kind !== "video") {
+          requestAnimationFrame(() => {
+            if (!cancelled && isDashPreviewToken(token)) setVisible(true);
+          });
+        }
       })();
     }, DWELL_MS);
 
@@ -317,6 +321,14 @@ export default function DashCardPreview({
         if (stopped || !el || sessionRef.current !== session) return;
         setMediaPlaying(true);
         setDashPreviewMediaActive(true);
+        if (isVideo) {
+          // Paint one frame at opacity 0, then fade the layer in.
+          requestAnimationFrame(() => {
+            if (stopped || sessionRef.current !== session) return;
+            if (!isDashPreviewToken(token)) return;
+            setVisible(true);
+          });
+        }
         if (dashPreviewHasGesture()) {
           el.muted = false;
         }

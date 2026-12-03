@@ -32,6 +32,7 @@ import {
   getDashPreviewBackdrop,
   subscribeDashPreviewBackdrop,
 } from "../../dashPreviewController";
+import { usePlaybackCoverBg } from "../../usePlaybackCoverBg";
 import type {
   AlbumCard,
   AlbumFilterMode,
@@ -1562,18 +1563,16 @@ export default function MusicModule({
     () => null
   );
 
-  const homePlaybackBgUrl = useMemo(() => {
-    // Preview landscape wins while a dash card preview is live.
-    if (previewBackdrop) return previewBackdrop;
-    // Only while audio is actually playing — pause/end clears cover backdrop
-    // (theme already reverts via onPlaybackPaused / endPlaybackThemeSession).
-    if (!homeBeatPlaying) return undefined;
-    return homeNowTrack?.cover_url || undefined;
-  }, [previewBackdrop, homeBeatPlaying, homeNowTrack?.cover_url]);
+  const { showBg: showHomePlaybackBg, layers: homeBgLayers } =
+    usePlaybackCoverBg(
+      homeBeatPlaying,
+      homeNowTrack?.cover_url,
+      previewBackdrop
+    );
 
   useModuleHomeAdaptiveTheme(
     !bandId
-      ? homePlaybackBgUrl ||
+      ? previewBackdrop ||
           homeNowTrack?.cover_url ||
           backgroundUrl ||
           null
@@ -1581,29 +1580,6 @@ export default function MusicModule({
     userId
   );
 
-  const [homeBgLayers, setHomeBgLayers] = useState<{
-    current: string | undefined;
-    outgoing: string | undefined;
-  }>(() => ({ current: undefined, outgoing: undefined }));
-  const homePrevBgRef = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (!homePlaybackBgUrl) {
-      setHomeBgLayers({ current: undefined, outgoing: undefined });
-      homePrevBgRef.current = undefined;
-      return;
-    }
-    if (homePlaybackBgUrl === homePrevBgRef.current) return;
-    const outgoing = homePrevBgRef.current;
-    homePrevBgRef.current = homePlaybackBgUrl;
-    setHomeBgLayers({ current: homePlaybackBgUrl, outgoing });
-    const t = window.setTimeout(() => {
-      setHomeBgLayers((s) => ({ current: s.current, outgoing: undefined }));
-    }, 360);
-    return () => window.clearTimeout(t);
-  }, [homePlaybackBgUrl]);
-
-  const showHomePlaybackBg = Boolean(homeBgLayers.current);
   const moduleBackdrop =
     tab === "artists" &&
     !bandId &&
@@ -1640,7 +1616,7 @@ export default function MusicModule({
           {homeBgLayers.current ? (
             <div
               className={`artist-page__bg artist-page__bg--visible${
-                homeBgLayers.outgoing ? " artist-page__bg--in" : ""
+                homeBgLayers.fadeIn ? " artist-page__bg--in" : ""
               }`}
               style={{
                 backgroundImage: `url("${homeBgLayers.current}")`,

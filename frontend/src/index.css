@@ -3242,8 +3242,10 @@ html[data-phone] .app-menu-player-toggle {
 .dash-morph__bg--preview-art.is-on {
   opacity: 1;
 }
-.dash-morph.is-previewing .dash-morph__bg--wide,
-.dash-morph.is-previewing .dash-morph__bg--idle {
+/* Audio preview swaps to still art — hide idle/wide under it.
+   Video preview crossfades over the cover, so leave idle/wide visible. */
+.dash-morph.is-previewing-audio .dash-morph__bg--wide,
+.dash-morph.is-previewing-audio .dash-morph__bg--idle {
   opacity: 0;
 }
 .dash-morph.is-previewing .dash-morph__bg--preview-art.is-on {
